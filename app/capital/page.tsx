@@ -39,6 +39,7 @@ import {
   updateCapitalTransaction,
   completeCapitalTransaction,
   cancelCapitalTransaction,
+  deleteCapitalTransaction,
 } from "@/lib/storage/supabaseCapitalTransactionStorage";
 
 import {
@@ -83,6 +84,8 @@ import AddTransactionDrawer from "@/components/capital/AddTransactionDrawer";
 import ManageAccountsDrawer from "@/components/capital/ManageAccountsDrawer";
 
 import PendingTransactionActionDialog from "@/components/capital/PendingTransactionActionDialog";
+
+import DeleteTransactionDialog from "@/components/capital/DeleteTransactionDialog";
 
 import { useCapitalTransactionHistory } from "@/components/capital/useCapitalTransactionHistory";
 
@@ -279,6 +282,9 @@ const [isDrawerOpen, setIsDrawerOpen] =
     transaction: CapitalTransaction;
     action: "COMPLETE" | "CANCEL";
   } | null>(null);
+
+  const [transactionToDelete, setTransactionToDelete] =
+  useState<CapitalTransaction | null>(null);
 
 const [isManageAccountsOpen, setIsManageAccountsOpen] =
   useState(false);
@@ -755,6 +761,9 @@ const closePendingTransactionAction = () => {
   onCancelPending={(transaction) =>
     openPendingTransactionAction(transaction, "CANCEL")
   }
+  onDelete={(transaction) =>
+    setTransactionToDelete(transaction)
+  }
 />
 
 <div className="h-2" />
@@ -852,11 +861,11 @@ const closePendingTransactionAction = () => {
 />
 
 <PendingTransactionActionDialog
-  key={
-    pendingTransactionAction
-      ? `${pendingTransactionAction.transaction.id}:${pendingTransactionAction.action}`
-      : "closed"
-  }
+key={
+  pendingTransactionAction
+    ? `pending:${pendingTransactionAction.transaction.id}:${pendingTransactionAction.action}`
+    : "pending:closed"
+}
   transaction={pendingTransactionAction?.transaction ?? null}
   action={pendingTransactionAction?.action ?? null}
   onClose={closePendingTransactionAction}
@@ -883,6 +892,29 @@ const closePendingTransactionAction = () => {
 
     setPreviewNotice(
       "Pending transaction cancelled successfully."
+    );
+  }}
+/>
+
+<DeleteTransactionDialog
+  key={transactionToDelete?.id ?? "closed"}
+  transaction={transactionToDelete}
+  onClose={() => setTransactionToDelete(null)}
+  onConfirm={async (transaction) => {
+    const deleted = await deleteCapitalTransaction(
+      transaction.id
+    );
+
+    if (!deleted) {
+      throw new Error(
+        "This transaction is no longer available. Refresh transaction history and try again."
+      );
+    }
+
+    setTransactionsRetry((current) => current + 1);
+
+    setPreviewNotice(
+      "Capital transaction deleted successfully."
     );
   }}
 />

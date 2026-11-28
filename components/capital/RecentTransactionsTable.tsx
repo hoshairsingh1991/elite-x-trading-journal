@@ -39,6 +39,7 @@ type RecentTransactionsTableProps = {
   onEdit: (transaction: CapitalTransaction) => void;
   onCompletePending: (transaction: CapitalTransaction) => void;
   onCancelPending: (transaction: CapitalTransaction) => void;
+  onDelete: (transaction: CapitalTransaction) => void;
 
   currentPage: number;
   pageCount: number;
@@ -69,6 +70,7 @@ export default function RecentTransactionsTable({
   onEdit,
   onCompletePending,
   onCancelPending,
+  onDelete,
   currentPage,
   pageCount,
   showingFrom,
@@ -311,29 +313,43 @@ export default function RecentTransactionsTable({
           <Trash2 size={14} strokeWidth={1.8} />
         </button>
       </>
-    ) : transaction.status === "COMPLETED" ? (
-      <>
-        {/* EDIT */}
-        <button
-          type="button"
-          title="Edit transaction"
-          aria-label="Edit transaction"
-          onClick={() => onEdit(transaction)}
-          className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-blue-500/[0.08] hover:text-blue-400"
-        >
-          <Pencil size={14} strokeWidth={1.8} />
-        </button>
-
-        {/* DELETE — NOT CONNECTED YET */}
-        <span
-          title="Delete transaction"
-          className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500"
-        >
-          <Trash2 size={14} strokeWidth={1.8} />
-        </span>
-      </>
     ) : (
-      <span className="text-[11px] text-slate-600">—</span>
+      <>
+        {/* EDIT — COMPLETED TRANSACTIONS ONLY */}
+        {transaction.status === "COMPLETED" && (
+          <button
+            type="button"
+            title="Edit transaction"
+            aria-label="Edit transaction"
+            onClick={() => onEdit(transaction)}
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-blue-500/[0.08] hover:text-blue-400"
+          >
+            <Pencil size={14} strokeWidth={1.8} />
+          </button>
+        )}
+
+{/* ALIGN CANCELLED DELETE WITH OTHER DELETE ICONS */}
+{transaction.status === "CANCELLED" && (
+  <span
+    aria-hidden="true"
+    className="h-7 w-7 shrink-0"
+  />
+)}
+
+        {/* DELETE — COMPLETED AND CANCELLED */}
+        {(transaction.status === "COMPLETED" ||
+          transaction.status === "CANCELLED") && (
+          <button
+            type="button"
+            title="Delete transaction"
+            aria-label="Delete transaction"
+            onClick={() => onDelete(transaction)}
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-rose-500/[0.08] hover:text-rose-400"
+          >
+            <Trash2 size={14} strokeWidth={1.8} />
+          </button>
+        )}
+      </>
     )}
 
   </div>
