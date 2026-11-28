@@ -609,7 +609,7 @@ git commit -m "feat(capital): refine manage accounts drawer UI"
 git commit -m "feat(capital): improve account management and filters"
 git commit -m "feat(capital): refine dashboard cards and transaction history UI"
 git commit -m "fix(capital): reset add transaction form defaults"
-
+git commit -m "Add capital transaction editing support"
 
 
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

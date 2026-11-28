@@ -58,6 +58,7 @@ export interface CapitalTransactionFilters {
   currency?: CurrencyCode | null;
   startDate?: string | null;
   endDate?: string | null;
+  brokerName?: string | null;
 }
 
 export interface CapitalTransactionCursor {
@@ -395,7 +396,7 @@ export async function loadCapitalTransactions(
 ): Promise<CapitalTransactionPage> {
   const { data, error } = await supabase
     .schema("capital_api")
-    .rpc("list_transactions", {
+    .rpc("list_transactions_filtered", {
       p_status: filters.status ?? null,
       p_transaction_type:
         filters.transactionType ?? null,
@@ -403,6 +404,7 @@ export async function loadCapitalTransactions(
       p_currency: filters.currency ?? null,
       p_start_date: filters.startDate ?? null,
       p_end_date: filters.endDate ?? null,
+      p_broker_name: filters.brokerName ?? null,
       p_limit: TRANSACTION_PAGE_SIZE + 1,
       p_before_activity_date:
         cursor?.activityDate ?? null,
@@ -450,6 +452,46 @@ export async function loadCapitalTransactions(
     nextCursor,
     hasMore,
   };
+}
+
+// =====================================================
+// COUNT FILTERED TRANSACTIONS
+// =====================================================
+
+export async function countCapitalTransactions(
+  filters: CapitalTransactionFilters = {}
+): Promise<number> {
+  const { data, error } = await supabase
+    .schema("capital_api")
+    .rpc("count_transactions_filtered", {
+      p_status: filters.status ?? null,
+      p_transaction_type:
+        filters.transactionType ?? null,
+      p_account_id: filters.accountId ?? null,
+      p_currency: filters.currency ?? null,
+      p_start_date: filters.startDate ?? null,
+      p_end_date: filters.endDate ?? null,
+      p_broker_name: filters.brokerName ?? null,
+    });
+
+  if (error) {
+    throw error;
+  }
+
+  const count =
+    typeof data === "number"
+      ? data
+      : typeof data === "string"
+        ? Number(data)
+        : NaN;
+
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new Error(
+      "Capital API returned an invalid transaction count."
+    );
+  }
+
+  return count;
 }
 
 // =====================================================

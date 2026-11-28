@@ -23,6 +23,7 @@ import {
 import type {
   CapitalTransaction,
   BrokerageAccount,
+  CurrencyCode,
 } from "@/lib/capital/types";
 
 import {
@@ -36,7 +37,8 @@ import {
   loadCapitalTransactions,
   createCapitalTransaction,
   updateCapitalTransaction,
-  type CreateCapitalTransactionInput,
+  completeCapitalTransaction,
+  cancelCapitalTransaction,
 } from "@/lib/storage/supabaseCapitalTransactionStorage";
 
 import {
@@ -79,6 +81,10 @@ import RecentTransactionsTable from "@/components/capital/RecentTransactionsTabl
 import AddTransactionDrawer from "@/components/capital/AddTransactionDrawer";
 
 import ManageAccountsDrawer from "@/components/capital/ManageAccountsDrawer";
+
+import PendingTransactionActionDialog from "@/components/capital/PendingTransactionActionDialog";
+
+import { useCapitalTransactionHistory } from "@/components/capital/useCapitalTransactionHistory";
 
 // =====================================================
 // UI HELPERS
@@ -268,6 +274,12 @@ const [isDrawerOpen, setIsDrawerOpen] =
   const [transactionToEdit, setTransactionToEdit] =
   useState<CapitalTransaction | null>(null);
 
+  const [pendingTransactionAction, setPendingTransactionAction] =
+  useState<{
+    transaction: CapitalTransaction;
+    action: "COMPLETE" | "CANCEL";
+  } | null>(null);
+
 const [isManageAccountsOpen, setIsManageAccountsOpen] =
   useState(false);
 
@@ -424,14 +436,32 @@ const visibleAccounts =
     return true;
   });
 
-  // ===================================================
-  // RECENT TRANSACTIONS
-  // ===================================================
+// ===================================================
+// TRANSACTION HISTORY
+// ===================================================
 
-  const recentTransactions =
-    [...completedTransactions]
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 6);
+const transactionHistory = useCapitalTransactionHistory({
+  startDate: dateRangeStart
+    ? toDateKey(dateRangeStart)
+    : null,
+
+  endDate: dateRangeEnd
+    ? toDateKey(dateRangeEnd)
+    : null,
+
+  accountId:
+    accountFilter === "ALL"
+      ? null
+      : accountFilter,
+
+  currency:
+    currencyFilter === "ALL"
+      ? null
+      : (currencyFilter as CurrencyCode),
+
+  broker: brokerFilter,
+  refreshKey: transactionsRetry,
+});
 
   // ===================================================
   // PENDING TOTALS
@@ -486,6 +516,20 @@ const openEditTransactionDrawer = (
 const closeTransactionDrawer = () => {
   setIsDrawerOpen(false);
   setTransactionToEdit(null);
+};
+
+const openPendingTransactionAction = (
+  transaction: CapitalTransaction,
+  action: "COMPLETE" | "CANCEL"
+) => {
+  setPendingTransactionAction({
+    transaction,
+    action,
+  });
+};
+
+const closePendingTransactionAction = () => {
+  setPendingTransactionAction(null);
 };
 
   const clearFilters = () => {
@@ -691,13 +735,28 @@ const closeTransactionDrawer = () => {
             {/* ================================================= */}
 
 <RecentTransactionsTable
-  transactions={recentTransactions}
+  transactions={transactionHistory.transactions}
   accounts={accounts}
-  loading={transactionsLoading}
-  error={transactionsError}
+  loading={transactionHistory.loading}
+  error={transactionHistory.error}
+  currentPage={transactionHistory.currentPage}
+  pageCount={transactionHistory.pageCount}
+  showingFrom={transactionHistory.showingFrom}
+  showingTo={transactionHistory.showingTo}
+  totalCount={transactionHistory.totalCount}
+  hasPreviousPage={transactionHistory.hasPreviousPage}
+  hasNextPage={transactionHistory.hasNextPage}
+  onPageChange={transactionHistory.goToPage}
   onRetry={() => setTransactionsRetry((prev) => prev + 1)}
   onEdit={openEditTransactionDrawer}
+  onCompletePending={(transaction) =>
+    openPendingTransactionAction(transaction, "COMPLETE")
+  }
+  onCancelPending={(transaction) =>
+    openPendingTransactionAction(transaction, "CANCEL")
+  }
 />
+
 <div className="h-2" />
 
 {/* ================================================= */}
@@ -788,6 +847,42 @@ const closeTransactionDrawer = () => {
 
     setPreviewNotice(
       "Capital transaction updated successfully."
+    );
+  }}
+/>
+
+<PendingTransactionActionDialog
+  key={
+    pendingTransactionAction
+      ? `${pendingTransactionAction.transaction.id}:${pendingTransactionAction.action}`
+      : "closed"
+  }
+  transaction={pendingTransactionAction?.transaction ?? null}
+  action={pendingTransactionAction?.action ?? null}
+  onClose={closePendingTransactionAction}
+  onComplete={async (transaction, effectiveDate) => {
+    await completeCapitalTransaction({
+      transactionId: transaction.id,
+      effectiveDate,
+      expectedUpdatedAt: transaction.updatedAt,
+    });
+
+    setTransactionsRetry((current) => current + 1);
+
+    setPreviewNotice(
+      "Pending transaction completed successfully."
+    );
+  }}
+  onCancel={async (transaction) => {
+    await cancelCapitalTransaction({
+      transactionId: transaction.id,
+      expectedUpdatedAt: transaction.updatedAt,
+    });
+
+    setTransactionsRetry((current) => current + 1);
+
+    setPreviewNotice(
+      "Pending transaction cancelled successfully."
     );
   }}
 />
