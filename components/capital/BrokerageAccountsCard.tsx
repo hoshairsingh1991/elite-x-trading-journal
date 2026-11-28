@@ -202,7 +202,7 @@ return (
 
       <div className="border-t border-white/[0.06] px-5 py-3">
 <div className="h-1" />
-<p className="relative left-4 text-[11px] text-slate-500">
+<p className="relative top-1.5 left-4 text-[11px] text-slate-500">
   Select an account name to filter the overview to that account.
 </p>
 <div className="h-1" />

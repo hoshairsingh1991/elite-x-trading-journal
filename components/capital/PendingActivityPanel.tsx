@@ -96,7 +96,7 @@ export default function PendingActivityPanel({
 
           </div>
         ) : (
-         <div className="flex max-h-[230px] flex-col gap-2 overflow-y-auto overflow-x-hidden pt-1.5 pr-1">
+         <div className="flex max-h-[220px] flex-col gap-2 overflow-y-auto overflow-x-hidden pt-1.5 pr-1">
             <div className="h-0.2" />
             {pendingTransactions.map((transaction) => (
            <div

@@ -96,6 +96,42 @@ export interface CreateCapitalTransactionInput {
   notes: string;
 }
 
+export interface UpdateCapitalTransactionInput {
+  transactionId: string;
+  expectedUpdatedAt: string;
+
+  transactionType: TransactionType;
+
+  amount: number;
+  currency: CurrencyCode;
+
+  fromAccountId: string | null;
+  toAccountId: string | null;
+
+  receivedAmount: number | null;
+  receivedCurrency: CurrencyCode | null;
+  exchangeRate: number | null;
+
+  transactionDate: string;
+  effectiveDate: string | null;
+
+  method: string;
+  counterpartyInstitution: string;
+  referenceNumber: string;
+  notes: string;
+}
+
+export interface CompleteCapitalTransactionInput {
+  transactionId: string;
+  effectiveDate: string;
+  expectedUpdatedAt: string;
+}
+
+export interface CancelCapitalTransactionInput {
+  transactionId: string;
+  expectedUpdatedAt: string;
+}
+
 // =====================================================
 // VALIDATION HELPERS
 // =====================================================
@@ -458,4 +494,133 @@ export async function createCapitalTransaction(
   const row = parseCapitalTransactionRow(data[0]);
 
   return mapCapitalTransaction(row);
+}
+
+// =====================================================
+// COMPLETE TRANSACTION
+// =====================================================
+
+export async function completeCapitalTransaction(
+  input: CompleteCapitalTransactionInput
+): Promise<CapitalTransaction> {
+  const { data, error } = await supabase
+    .schema("capital_api")
+    .rpc("complete_transaction", {
+      p_transaction_id: input.transactionId,
+      p_effective_date: input.effectiveDate,
+      p_expected_updated_at: input.expectedUpdatedAt,
+    });
+
+  if (error) {
+    throw error;
+  }
+
+  if (!Array.isArray(data) || data.length !== 1) {
+    throw new Error(
+      "Capital API returned an invalid transaction completion response."
+    );
+  }
+
+  const row = parseCapitalTransactionRow(data[0]);
+
+  return mapCapitalTransaction(row);
+}
+
+// =====================================================
+// UPDATE TRANSACTION
+// =====================================================
+
+export async function updateCapitalTransaction(
+  input: UpdateCapitalTransactionInput
+): Promise<CapitalTransaction> {
+  const { data, error } = await supabase
+    .schema("capital_api")
+    .rpc("update_transaction", {
+      p_transaction_id: input.transactionId,
+      p_expected_updated_at: input.expectedUpdatedAt,
+      p_transaction_type: input.transactionType,
+      p_amount: input.amount,
+      p_currency: input.currency,
+      p_from_account_id: input.fromAccountId,
+      p_to_account_id: input.toAccountId,
+      p_received_amount: input.receivedAmount,
+      p_received_currency: input.receivedCurrency,
+      p_exchange_rate: input.exchangeRate,
+      p_transaction_date: input.transactionDate,
+      p_effective_date: input.effectiveDate,
+      p_method: input.method,
+      p_counterparty_institution:
+        input.counterpartyInstitution,
+      p_reference_number: input.referenceNumber,
+      p_notes: input.notes,
+    });
+
+  if (error) {
+    throw error;
+  }
+
+  if (!Array.isArray(data) || data.length !== 1) {
+    throw new Error(
+      "Capital API returned an invalid transaction update response."
+    );
+  }
+
+  const row = parseCapitalTransactionRow(data[0]);
+
+  return mapCapitalTransaction(row);
+}
+
+// =====================================================
+// CANCEL TRANSACTION
+// =====================================================
+
+export async function cancelCapitalTransaction(
+  input: CancelCapitalTransactionInput
+): Promise<CapitalTransaction> {
+  const { data, error } = await supabase
+    .schema("capital_api")
+    .rpc("cancel_transaction", {
+      p_transaction_id: input.transactionId,
+      p_expected_updated_at: input.expectedUpdatedAt,
+    });
+
+  if (error) {
+    throw error;
+  }
+
+  if (!Array.isArray(data) || data.length !== 1) {
+    throw new Error(
+      "Capital API returned an invalid transaction cancellation response."
+    );
+  }
+
+  const row = parseCapitalTransactionRow(data[0]);
+
+  return mapCapitalTransaction(row);
+}
+
+// =====================================================
+// DELETE TRANSACTION
+// =====================================================
+
+export async function deleteCapitalTransaction(
+  transactionId: string
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .schema("capital_api")
+    .rpc("delete_transaction", {
+      p_transaction_id: transactionId,
+    });
+
+  if (error) {
+    throw error;
+  }
+
+  if (typeof data !== "boolean") {
+    throw new Error(
+      "Capital API returned an invalid transaction deletion response."
+    );
+  }
+
+  return data;
 }

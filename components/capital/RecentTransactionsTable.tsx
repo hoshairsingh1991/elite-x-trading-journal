@@ -31,6 +31,7 @@ type RecentTransactionsTableProps = {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  onEdit: (transaction: CapitalTransaction) => void;
 };
 
 function getAccountStatusLabel(
@@ -49,7 +50,9 @@ export default function RecentTransactionsTable({
   loading,
   error,
   onRetry,
+  onEdit,
 }: RecentTransactionsTableProps) {
+
   const placeholderRowCount = Math.max(
     0,
     6 - transactions.length
@@ -224,13 +227,16 @@ export default function RecentTransactionsTable({
 <td className="px-2 py-3.5 text-center">
   <div className="flex items-center justify-center gap-1.5">
 
-    {/* EDIT */}
-    <span
-      title="Edit transaction"
-      className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-blue-500/[0.08] hover:text-blue-400"
-    >
-      <Pencil size={14} strokeWidth={1.8} />
-    </span>
+{/* EDIT */}
+<button
+  type="button"
+  title="Edit transaction"
+  aria-label="Edit transaction"
+  onClick={() => onEdit(transaction)}
+  className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-blue-500/[0.08] hover:text-blue-400"
+>
+  <Pencil size={14} strokeWidth={1.8} />
+</button>
 
     {/* DELETE */}
     <span
@@ -269,7 +275,7 @@ export default function RecentTransactionsTable({
 {loading && (
   <tr>
     <td
-      colSpan={6}
+     colSpan={8}
       className="px-5 py-10 text-center text-[12px] text-slate-500"
     >
       Loading transactions...
@@ -280,7 +286,7 @@ export default function RecentTransactionsTable({
 {!loading && error && (
   <tr>
     <td
-      colSpan={6}
+      colSpan={8}
       className="px-5 py-10 text-center"
     >
       <div className="flex flex-col items-center gap-3">
@@ -303,7 +309,7 @@ export default function RecentTransactionsTable({
 {!loading && !error && transactions.length === 0 && (
   <tr>
     <td
-      colSpan={6}
+      colSpan={8}
       className="px-5 py-10 text-center text-[12px] text-slate-500"
     >
       No completed transactions match the selected filters.

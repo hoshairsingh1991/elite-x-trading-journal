@@ -10,12 +10,16 @@ import {
 
 import type {
   BrokerageAccount,
+  CapitalTransaction,
   CurrencyCode,
   TransactionStatus,
   TransactionType,
 } from "@/lib/capital/types";
 
-import type { CreateCapitalTransactionInput } from "@/lib/storage/supabaseCapitalTransactionStorage";
+import type {
+  CreateCapitalTransactionInput,
+  UpdateCapitalTransactionInput,
+} from "@/lib/storage/supabaseCapitalTransactionStorage";
 
 import {
   ArrowDownToLine,
@@ -24,6 +28,7 @@ import {
   ArrowDownLeft,
   ChevronDown,
   Paperclip,
+  Pencil,
   Plus,
   X,
 } from "lucide-react";
@@ -34,8 +39,16 @@ interface AddTransactionDrawerProps {
   isOpen: boolean;
   accounts: BrokerageAccount[];
   onClose: () => void;
+
+  // Create mode
   onSubmit: (
     transaction: CreateCapitalTransactionInput
+  ) => Promise<void>;
+
+  // Edit mode
+  transactionToEdit?: CapitalTransaction | null;
+  onUpdate?: (
+    transaction: UpdateCapitalTransactionInput
   ) => Promise<void>;
 }
 
@@ -44,7 +57,11 @@ export default function AddTransactionDrawer({
   accounts,
   onClose,
   onSubmit,
+  transactionToEdit = null,
+  onUpdate,
 }: AddTransactionDrawerProps) {
+
+
   // =====================================================
   // FORM STATE
   // =====================================================
@@ -73,6 +90,9 @@ const [formReceivedCurrency, setFormReceivedCurrency] =
 const [formDate, setFormDate] = useState(
   new Date().toLocaleDateString("en-CA")
 );
+
+const [formEffectiveDate, setFormEffectiveDate] =
+  useState("");
 
 const [formStatus, setFormStatus] =
   useState<TransactionStatus | "">("");
@@ -114,70 +134,100 @@ useEffect(() => {
   }
 
   // Reset only when the drawer transitions from closed to open.
-const activeAccounts = accounts.filter(
-  (account) => account.status === "ACTIVE"
-);
-
-if (wasOpenRef.current) {
-  // Initialize accounts if they loaded after the drawer opened.
-  if (activeAccounts.length > 0) {
-    setFormFromAccount((current) =>
-      activeAccounts.some((account) => account.id === current)
-        ? current
-        : activeAccounts[0].id
-    );
-
-    setFormToAccount((current) =>
-      activeAccounts.some((account) => account.id === current)
-        ? current
-        : activeAccounts[1]?.id ?? activeAccounts[0].id
-    );
+  if (wasOpenRef.current) {
+    return;
   }
 
-  return;
-}
+  wasOpenRef.current = true;
 
-wasOpenRef.current = true;
+  setFormError("");
 
+  // EDIT MODE: Populate the form from the selected transaction.
+  if (transactionToEdit) {
+    setFormType(transactionToEdit.type);
 
-  // Transaction defaults
+    setFormFromAccount(transactionToEdit.fromAccountId ?? "");
+    setFormToAccount(transactionToEdit.toAccountId ?? "");
+
+    setFormAmount(String(transactionToEdit.amount));
+    setFormCurrency(transactionToEdit.currency);
+
+    setFormReceivedAmount(
+      transactionToEdit.receivedAmount === null
+        ? ""
+        : String(transactionToEdit.receivedAmount)
+    );
+
+    setFormReceivedCurrency(
+      transactionToEdit.receivedCurrency ??
+        transactionToEdit.currency
+    );
+
+    setFormExchangeRate(
+      transactionToEdit.exchangeRate === null
+        ? "1"
+        : String(transactionToEdit.exchangeRate)
+    );
+
+    setFormDate(transactionToEdit.date);
+    setFormEffectiveDate(
+      transactionToEdit.effectiveDate ?? ""
+    );
+
+    setFormStatus(transactionToEdit.status);
+
+    setFormMethod(transactionToEdit.method);
+    setFormCounterparty(
+      transactionToEdit.counterpartyInstitution
+    );
+    setFormReference(transactionToEdit.referenceNumber);
+    setFormNotes(transactionToEdit.notes);
+
+    // Attachments are not currently persisted.
+    setFormAttachmentName("");
+
+    setShowAdditionalDetails(
+      Boolean(
+        transactionToEdit.counterpartyInstitution ||
+        transactionToEdit.referenceNumber ||
+        transactionToEdit.notes
+      )
+    );
+
+    return;
+  }
+
+  // CREATE MODE: Restore the existing blank defaults.
   setFormType("DEPOSIT");
   setFormAmount("");
   setFormCurrency("USD");
 
-  // Transfer defaults
   setFormReceivedAmount("");
   setFormReceivedCurrency("USD");
   setFormExchangeRate("1");
 
-  // Account defaults
-setFormFromAccount("");
-setFormToAccount("");
+  setFormFromAccount("");
+  setFormToAccount("");
 
-  // Date and status
   setFormDate(new Date().toLocaleDateString("en-CA"));
+  setFormEffectiveDate("");
   setFormStatus("");
 
-  // Method and additional details
   setFormMethod("");
   setFormCounterparty("");
   setFormReference("");
   setFormNotes("");
   setFormAttachmentName("");
+
   setShowAdditionalDetails(false);
-
-  // Clear previous errors and idempotency state
-  setFormError("");
-  idempotencyRef.current = null;
-
-}, [isOpen, accounts]);
+}, [isOpen, transactionToEdit]);
 
   // =====================================================
   // FORM HANDLER
   // =====================================================
 
 
-const handleCreatePreviewTransaction = async (
+const handleSubmitTransaction = async (
   event: FormEvent<HTMLFormElement>
 ) => {
   event.preventDefault();
@@ -186,48 +236,115 @@ const handleCreatePreviewTransaction = async (
 
   setFormError("");
 
+  const isEditMode = transactionToEdit !== null;
+
+  if (isEditMode && !onUpdate) {
+    setFormError("Transaction update is not available.");
+    return;
+  }
+
+  // EDIT MODE: The existing status cannot be changed here.
+  if (transactionToEdit) {
+    if (transactionToEdit.status === "CANCELLED") {
+      setFormError("Cancelled transactions cannot be edited.");
+      return;
+    }
+
+    if (formStatus !== transactionToEdit.status) {
+      setFormError(
+        "Transaction status cannot be changed while editing."
+      );
+      return;
+    }
+  }
+
+  const status = transactionToEdit
+    ? transactionToEdit.status
+    : formStatus;
+
+  // AMOUNT
   const amount = Number(formAmount);
   const receivedAmount = Number(formReceivedAmount);
   const exchangeRate = Number(formExchangeRate);
 
-  const activeAccounts = accounts.filter(
-    (account) => account.status === "ACTIVE"
-  );
-
-  const selectedAccountExists = (accountId: string) =>
-    activeAccounts.some((account) => account.id === accountId);
-
-  // AMOUNT VALIDATION
   if (!Number.isFinite(amount) || amount <= 0) {
     setFormError("Enter a valid transaction amount.");
     return;
   }
 
-// STATUS VALIDATION
-if (!formStatus) {
-  setFormError("Select a transaction status.");
-  return;
-}
+  // STATUS
+  if (!status) {
+    setFormError("Select a transaction status.");
+    return;
+  }
 
-// METHOD VALIDATION
-if (formType !== "TRANSFER" && !formMethod) {
-  setFormError("Select a transaction method.");
-  return;
-}
+  // METHOD
+  if (formType !== "TRANSFER" && !formMethod) {
+    setFormError("Select a transaction method.");
+    return;
+  }
 
   // DATE VALIDATION
-  if (
-    !formDate ||
-    Number.isNaN(Date.parse(`${formDate}T00:00:00`))
-  ) {
+  const isValidDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return false;
+    }
+
+    const parsedDate = new Date(`${value}T00:00:00.000Z`);
+
+    return (
+      Number.isFinite(parsedDate.getTime()) &&
+      parsedDate.toISOString().slice(0, 10) === value
+    );
+  };
+
+  if (!isValidDate(formDate)) {
     setFormError("Enter a valid transaction date.");
     return;
   }
 
+
+
+  // EFFECTIVE DATE
+  const effectiveDate = transactionToEdit
+    ? transactionToEdit.status === "COMPLETED"
+      ? formEffectiveDate
+      : null
+    : status === "COMPLETED"
+      ? formDate
+      : null;
+
+  if (
+    status === "COMPLETED" &&
+    (!effectiveDate || !isValidDate(effectiveDate))
+  ) {
+    setFormError("Enter a valid effective date.");
+    return;
+  }
+
   // ACCOUNT VALIDATION
+  const activeAccounts = accounts.filter(
+    (account) => account.status === "ACTIVE"
+  );
+
+  const selectedAccountExists = (
+    accountId: string,
+    retainedAccountId: string | null | undefined
+  ) =>
+    Boolean(accountId) &&
+    (
+      activeAccounts.some(
+        (account) => account.id === accountId
+      ) ||
+      accountId === retainedAccountId
+    );
+
   if (
     formType === "DEPOSIT" &&
-    !selectedAccountExists(formToAccount)
+    !selectedAccountExists(
+      formToAccount,
+      transactionToEdit?.toAccountId
+    )
   ) {
     setFormError("Select a valid destination account.");
     return;
@@ -235,19 +352,32 @@ if (formType !== "TRANSFER" && !formMethod) {
 
   if (
     formType === "WITHDRAWAL" &&
-    !selectedAccountExists(formFromAccount)
+    !selectedAccountExists(
+      formFromAccount,
+      transactionToEdit?.fromAccountId
+    )
   ) {
     setFormError("Select a valid source account.");
     return;
   }
 
   if (formType === "TRANSFER") {
-    if (!selectedAccountExists(formFromAccount)) {
+    if (
+      !selectedAccountExists(
+        formFromAccount,
+        transactionToEdit?.fromAccountId
+      )
+    ) {
       setFormError("Select a valid source account.");
       return;
     }
 
-    if (!selectedAccountExists(formToAccount)) {
+    if (
+      !selectedAccountExists(
+        formToAccount,
+        transactionToEdit?.toAccountId
+      )
+    ) {
       setFormError("Select a valid destination account.");
       return;
     }
@@ -277,18 +407,22 @@ if (formType !== "TRANSFER" && !formMethod) {
 
   const isTransfer = formType === "TRANSFER";
 
+  // Shared fields used by both create and update operations.
   const transactionPayload = {
     transactionType: formType,
-    status: formStatus,
 
     amount,
     currency: formCurrency,
 
     fromAccountId:
-      formType === "DEPOSIT" ? null : formFromAccount,
+      formType === "DEPOSIT"
+        ? null
+        : formFromAccount,
 
     toAccountId:
-      formType === "WITHDRAWAL" ? null : formToAccount,
+      formType === "WITHDRAWAL"
+        ? null
+        : formToAccount,
 
     receivedAmount: isTransfer
       ? formReceivedCurrency === formCurrency
@@ -308,47 +442,86 @@ if (formType !== "TRANSFER" && !formMethod) {
           : null,
 
     transactionDate: formDate,
-
-    effectiveDate:
-      formStatus === "COMPLETED"
-        ? formDate
-        : null,
+    effectiveDate,
 
     method: formMethod,
+
     counterpartyInstitution: isTransfer
       ? ""
       : formCounterparty,
+
     referenceNumber: formReference,
     notes: formNotes,
-  };
-
-  const fingerprint = JSON.stringify(transactionPayload);
-
-  if (
-    !idempotencyRef.current ||
-    idempotencyRef.current.fingerprint !== fingerprint
-  ) {
-    idempotencyRef.current = {
-      fingerprint,
-      key: crypto.randomUUID(),
-    };
-  }
-
-  const transaction: CreateCapitalTransactionInput = {
-    ...transactionPayload,
-    idempotencyKey: idempotencyRef.current.key,
   };
 
   setIsSaving(true);
 
   try {
-await onSubmit(transaction);
+    // =====================================================
+    // EDIT MODE
+    // =====================================================
 
-idempotencyRef.current = null;
+    if (transactionToEdit) {
+      if (!onUpdate) {
+        throw new Error(
+          "Transaction update is not available."
+        );
+      }
 
-onClose();
+      const updatePayload: UpdateCapitalTransactionInput = {
+        transactionId: transactionToEdit.id,
+
+        // Optimistic concurrency protection.
+        // The backend rejects stale transaction versions.
+        expectedUpdatedAt: transactionToEdit.updatedAt,
+
+        ...transactionPayload,
+      };
+
+      await onUpdate(updatePayload);
+
+      onClose();
+      return;
+    }
+
+    // =====================================================
+    // CREATE MODE
+    // =====================================================
+
+    const createPayload = {
+      ...transactionPayload,
+      status,
+    };
+
+    const fingerprint = JSON.stringify(createPayload);
+
+    if (
+      !idempotencyRef.current ||
+      idempotencyRef.current.fingerprint !== fingerprint
+    ) {
+      idempotencyRef.current = {
+        fingerprint,
+        key: crypto.randomUUID(),
+      };
+    }
+
+    const transaction: CreateCapitalTransactionInput = {
+      ...createPayload,
+      idempotencyKey: idempotencyRef.current.key,
+    };
+
+    await onSubmit(transaction);
+
+    idempotencyRef.current = null;
+
+    onClose();
   } catch (error) {
-    console.error("Failed to create capital transaction:", error);
+    console.error(
+      transactionToEdit
+        ? "Failed to update capital transaction:"
+        : "Failed to create capital transaction:",
+      error
+    );
 
     setFormError(
       error instanceof Error
@@ -358,6 +531,38 @@ onClose();
   } finally {
     setIsSaving(false);
   }
+};
+
+// =====================================================
+// ACCOUNT OPTIONS
+// =====================================================
+
+const getSelectableAccounts = (
+  originalAccountId: string | null | undefined
+): BrokerageAccount[] => {
+  const activeAccounts = accounts.filter(
+    (account) => account.status === "ACTIVE"
+  );
+
+  // Create mode: only active accounts are selectable.
+  if (!transactionToEdit || !originalAccountId) {
+    return activeAccounts;
+  }
+
+  // Keep the original account available throughout edit mode,
+  // even when the user temporarily selects another account.
+  const originalAccount = accounts.find(
+    (account) => account.id === originalAccountId
+  );
+
+  if (
+    !originalAccount ||
+    originalAccount.status === "ACTIVE"
+  ) {
+    return activeAccounts;
+  }
+
+  return [...activeAccounts, originalAccount];
 };
 
   return (
@@ -389,13 +594,15 @@ onClose();
           <div className="flex items-center justify-between">
 
             <div>
-              <h2 className="translate-x-3 translate-y-2 text-[20px] leading-none font-bold tracking-tight text-white">
-                Add Transaction
-              </h2>
+<h2 className="translate-x-3 translate-y-2 text-[20px] leading-none font-bold tracking-tight text-white">
+  {transactionToEdit ? "Edit Transaction" : "Add Transaction"}
+</h2>
 
-              <p className="mt-2 translate-x-3 translate-y-2 text-[12px] text-slate-400">
-                Record a brokerage capital movement.
-              </p>
+<p className="mt-2 translate-x-3 translate-y-2 text-[12px] text-slate-400">
+  {transactionToEdit
+    ? "Update the recorded brokerage capital movement."
+    : "Record a brokerage capital movement."}
+</p>
             </div>
 
             <button
@@ -415,7 +622,7 @@ onClose();
         {/* DRAWER BODY */}
 
 <form
-  onSubmit={handleCreatePreviewTransaction}
+  onSubmit={handleSubmitTransaction}
   className="flex min-h-0 flex-1 flex-col"
 >
 
@@ -524,13 +731,14 @@ onClose();
         Select account
       </option>
 
-      {accounts
-        .filter((account) => account.status === "ACTIVE")
-        .map((account) => (
-          <option key={account.id} value={account.id}>
-            {account.name} · {account.broker}
-          </option>
-        ))}
+{getSelectableAccounts(
+  transactionToEdit?.toAccountId
+).map((account) => (
+  <option key={account.id} value={account.id}>
+    {account.name} · {account.broker}
+    {account.status !== "ACTIVE" ? " · Archived" : ""}
+  </option>
+))}
     </select>
 
   </div>
@@ -558,13 +766,14 @@ onClose();
         Select source account
       </option>
 
-      {accounts
-        .filter((account) => account.status === "ACTIVE")
-        .map((account) => (
-          <option key={account.id} value={account.id}>
-            {account.name} · {account.broker}
-          </option>
-        ))}
+{getSelectableAccounts(
+  transactionToEdit?.fromAccountId
+).map((account) => (
+  <option key={account.id} value={account.id}>
+    {account.name} · {account.broker}
+    {account.status !== "ACTIVE" ? " · Archived" : ""}
+  </option>
+))}
     </select>
 
   </div>
@@ -594,13 +803,14 @@ onClose();
       Select source account
     </option>
 
-    {accounts
-      .filter((account) => account.status === "ACTIVE")
-      .map((account) => (
-        <option key={account.id} value={account.id}>
-          {account.name} · {account.broker}
-        </option>
-      ))}
+{getSelectableAccounts(
+  transactionToEdit?.fromAccountId
+).map((account) => (
+  <option key={account.id} value={account.id}>
+    {account.name} · {account.broker}
+    {account.status !== "ACTIVE" ? " · Archived" : ""}
+  </option>
+))}
   </select>
 </div>
 
@@ -631,13 +841,14 @@ onClose();
     Select destination account
   </option>
 
-  {accounts
-    .filter((account) => account.status === "ACTIVE")
-    .map((account) => (
-      <option key={account.id} value={account.id}>
-        {account.name} · {account.broker}
-      </option>
-    ))}
+{getSelectableAccounts(
+  transactionToEdit?.toAccountId
+).map((account) => (
+  <option key={account.id} value={account.id}>
+    {account.name} · {account.broker}
+    {account.status !== "ACTIVE" ? " · Archived" : ""}
+  </option>
+))}
 </select>
     </div>
 
@@ -834,7 +1045,6 @@ onClose();
 
   {/* TRANSACTION DATE */}
   <div>
-
     <div className="relative left-2 top-0">
       <label className="mb-2.5 block text-[12px] font-medium text-slate-200">
         Transaction Date
@@ -843,25 +1053,23 @@ onClose();
 
     <div className="h-1" />
 
-<input
-  type="date"
-  value={formDate}
-  onChange={(event) =>
-    setFormDate(event.target.value)
-  }
-  required
-  style={{
-    paddingLeft: "10px",
-    colorScheme: "dark",
-  }}
-  className="admin-date-input h-[40px] w-full rounded-[8px] border border-white/[0.06] bg-[#0b1220] text-sm text-white outline-none focus:border-blue-500/50"
-/>
-
+    <input
+      type="date"
+      value={formDate}
+      onChange={(event) =>
+        setFormDate(event.target.value)
+      }
+      required
+      style={{
+        paddingLeft: "10px",
+        colorScheme: "dark",
+      }}
+      className="admin-date-input h-[40px] w-full rounded-[8px] border border-white/[0.06] bg-[#0b1220] text-sm text-white outline-none focus:border-blue-500/50"
+    />
   </div>
 
   {/* STATUS */}
   <div>
-
     <div className="relative left-2 top-0">
       <label className="mb-2.5 block text-[12px] font-medium text-slate-200">
         Status
@@ -870,26 +1078,79 @@ onClose();
 
     <div className="h-1" />
 
-<select
-  value={formStatus}
-  onChange={(event) =>
-    setFormStatus(
-      event.target.value as TransactionStatus | ""
-    )
-  }
-  required
-  style={{ paddingLeft: "10px" }}
-  className="drawer-select h-[40px] w-full rounded-[8px] border border-white/[0.06] bg-[#0b1220] text-sm text-white outline-none focus:border-blue-500/50"
->
-  <option value="" disabled>Select status</option>
-  <option value="COMPLETED">Completed</option>
-  <option value="PENDING">Pending</option>
-  <option value="CANCELLED">Cancelled</option>
-</select>
-
+    {transactionToEdit ? (
+<div className="flex h-[40px] w-full items-center rounded-[8px] border border-white/[0.06] bg-[#0b1220] px-[10px] text-sm text-slate-300">
+  <span
+    className={
+      transactionToEdit.status === "COMPLETED"
+        ? "relative left-[8px]"
+        : ""
+    }
+  >
+    {transactionToEdit.status === "COMPLETED"
+      ? "Completed"
+      : transactionToEdit.status === "PENDING"
+        ? "Pending"
+        : "Cancelled"}
+  </span>
+</div>
+    ) : (
+      <select
+        value={formStatus}
+        onChange={(event) =>
+          setFormStatus(
+            event.target.value as TransactionStatus | ""
+          )
+        }
+        required
+        style={{ paddingLeft: "10px" }}
+        className="drawer-select h-[40px] w-full rounded-[8px] border border-white/[0.06] bg-[#0b1220] text-sm text-white outline-none focus:border-blue-500/50"
+      >
+        <option value="" disabled>
+          Select status
+        </option>
+        <option value="COMPLETED">Completed</option>
+        <option value="PENDING">Pending</option>
+        <option value="CANCELLED">Cancelled</option>
+      </select>
+    )}
   </div>
 
 </div>
+ <div className="h-2" />
+{/* EFFECTIVE DATE — COMPLETED TRANSACTION EDITS */}
+
+{transactionToEdit?.status === "COMPLETED" && (
+  <div className="relative left-2 top-0 w-[100%]">
+
+    <div className="relative left-2 top-0">
+      <label className="mb-2.5 block text-[12px] font-medium text-slate-200">
+        Effective Date
+      </label>
+    </div>
+
+    <div className="h-1" />
+
+    <input
+      type="date"
+      value={formEffectiveDate}
+      onChange={(event) =>
+        setFormEffectiveDate(event.target.value)
+      }
+      required
+      style={{
+        paddingLeft: "10px",
+        colorScheme: "dark",
+      }}
+      className="admin-date-input h-[40px] w-full rounded-[8px] border border-white/[0.06] bg-[#0b1220] text-sm text-white outline-none focus:border-blue-500/50"
+    />
+
+    <p className="relative left-2 mt-2 text-[11px] leading-relaxed text-slate-500">
+      Date the transaction was completed or posted.
+    </p>
+
+  </div>
+)}
 
 {/* METHOD */}
 <div className="h-3" />
@@ -1082,15 +1343,17 @@ onClose();
   )}
 
 </div>
-
+<div className="h-2" />
 {/* FORM ERROR */}
 
 {formError && (
   <p
     role="alert"
-    className="rounded-[8px] border border-rose-500/20 bg-rose-500/[0.06] px-4 py-3 text-[12px] text-rose-400"
+    className="translate-x-[8px] w-full max-w-[420px] min-h-[36px] rounded-[8px] border border-rose-500/20 bg-rose-500/[0.06] px-4 py-3 text-[12px] text-rose-400"
   >
-    {formError}
+    <span className="relative left-[8px] top-[8px] inline-block">
+      {formError}
+    </span>
   </p>
 )}
 
@@ -1116,8 +1379,17 @@ onClose();
     disabled={isSaving}
     className="inline-flex h-10 w-[150px] -translate-x-4 translate-y-2 items-center justify-center gap-2 rounded-[8px] bg-blue-600 text-[14px] font-semibold text-white transition-all duration-200 hover:bg-blue-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
   >
-    <Plus size={15} />
-    {isSaving ? "Saving..." : "Save Transaction"}
+{transactionToEdit ? (
+  <Pencil size={15} />
+) : (
+  <Plus size={15} />
+)}
+
+{isSaving
+  ? "Saving..."
+  : transactionToEdit
+    ? "Save Changes"
+    : "Save Transaction"}
   </button>
 
 </div>

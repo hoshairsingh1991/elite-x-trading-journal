@@ -35,6 +35,7 @@ import {
 import {
   loadCapitalTransactions,
   createCapitalTransaction,
+  updateCapitalTransaction,
   type CreateCapitalTransactionInput,
 } from "@/lib/storage/supabaseCapitalTransactionStorage";
 
@@ -264,6 +265,9 @@ const [currencyFilter, setCurrencyFilter] =
 const [isDrawerOpen, setIsDrawerOpen] =
   useState(false);
 
+  const [transactionToEdit, setTransactionToEdit] =
+  useState<CapitalTransaction | null>(null);
+
 const [isManageAccountsOpen, setIsManageAccountsOpen] =
   useState(false);
 
@@ -465,10 +469,24 @@ const capitalActivitySummary = useMemo(
   // FORM HANDLERS
   // ===================================================
 
-  const openTransactionDrawer = () => {
-    setPreviewNotice("");
-    setIsDrawerOpen(true);
-  };
+const openTransactionDrawer = () => {
+  setPreviewNotice("");
+  setTransactionToEdit(null);
+  setIsDrawerOpen(true);
+};
+
+const openEditTransactionDrawer = (
+  transaction: CapitalTransaction
+) => {
+  setPreviewNotice("");
+  setTransactionToEdit(transaction);
+  setIsDrawerOpen(true);
+};
+
+const closeTransactionDrawer = () => {
+  setIsDrawerOpen(false);
+  setTransactionToEdit(null);
+};
 
   const clearFilters = () => {
     const today = new Date();
@@ -678,6 +696,7 @@ const capitalActivitySummary = useMemo(
   loading={transactionsLoading}
   error={transactionsError}
   onRetry={() => setTransactionsRetry((prev) => prev + 1)}
+  onEdit={openEditTransactionDrawer}
 />
 <div className="h-2" />
 
@@ -751,7 +770,8 @@ const capitalActivitySummary = useMemo(
 <AddTransactionDrawer
   isOpen={isDrawerOpen}
   accounts={accounts}
-  onClose={() => setIsDrawerOpen(false)}
+  transactionToEdit={transactionToEdit}
+  onClose={closeTransactionDrawer}
   onSubmit={async (transaction) => {
     await createCapitalTransaction(transaction);
 
@@ -759,6 +779,15 @@ const capitalActivitySummary = useMemo(
 
     setPreviewNotice(
       "Capital transaction saved successfully."
+    );
+  }}
+  onUpdate={async (transaction) => {
+    await updateCapitalTransaction(transaction);
+
+    setTransactionsRetry((current) => current + 1);
+
+    setPreviewNotice(
+      "Capital transaction updated successfully."
     );
   }}
 />
