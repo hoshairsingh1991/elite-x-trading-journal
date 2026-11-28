@@ -802,25 +802,25 @@ const closePendingTransactionAction = () => {
 {previewNotice && (
   <div
     role="status"
-    className="fixed bottom-5 right-6 z-40 flex max-w-[420px] items-center gap-3 rounded-lg border border-blue-500/20 bg-[#0C1B2D] px-4 py-3 shadow-xl"
+    className="fixed bottom-2 right-8 z-40 flex max-w-[420px] items-center gap-3 rounded-lg border border-blue-500/20 bg-[#0C1B2D] px-4 py-3 shadow-xl"
   >
-    <CheckCircle2
-      size={17}
-      className="shrink-0 text-blue-400"
-    />
+<CheckCircle2
+  size={17}
+  className="relative left-1 shrink-0 text-blue-400"
+/>
 
-    <p className="text-[11px] leading-relaxed text-slate-300">
-      {previewNotice}
-    </p>
+<p className="relative top-1.5 min-h-[30px] w-[200px] min-w-0 flex-1 text-[11px] leading-relaxed text-slate-300">
+  {previewNotice}
+</p>
 
-    <button
-      type="button"
-      onClick={() => setPreviewNotice("")}
-      className="ml-2 text-slate-500 hover:text-white"
-      aria-label="Dismiss preview message"
-    >
-      <X size={14} />
-    </button>
+<button
+  type="button"
+  onClick={() => setPreviewNotice("")}
+  className="ml-2 p-1.5 text-slate-500 hover:text-white"
+  aria-label="Dismiss preview message"
+>
+  <X size={14} className="relative -left-1" />
+</button>
   </div>
 )}
 

@@ -208,10 +208,10 @@ className={`relative -top-1 flex h-9 w-9 items-center justify-center rounded-[8p
   <div className="relative left-2 w-[95%] rounded-[8px] border border-white/[0.07] bg-white/[0.025] p-4">
     <div className="h-1" />
 
-    <p className="relative left-2 text-[12px] leading-relaxed text-slate-400">
-      This will mark the transaction as cancelled.
-      The transaction will remain in your history and will not be deleted.
-    </p>
+<p className="relative left-2 w-[calc(100%_-_0.5rem)] break-words text-[12px] leading-relaxed text-slate-400">
+  This will mark the transaction as cancelled.
+  The transaction will remain in your history and will not be deleted.
+</p>
 
     <div className="h-1" />
   </div>

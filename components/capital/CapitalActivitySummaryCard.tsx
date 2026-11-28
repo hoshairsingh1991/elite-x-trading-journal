@@ -75,13 +75,9 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
         <div className="relative left-4">
           <div className="h-1" />
 
-          <div className="flex items-center gap-2">
-            <Activity size={15} className="text-blue-400" />
-
-            <h2 className="text-[14px] font-semibold text-white">
-              Capital Activity Summary
-            </h2>
-          </div>
+<h2 className="text-[14px] font-semibold text-white">
+  Capital Activity Summary
+</h2>
 
           <p className="mt-1 text-[12px] text-slate-500">
             Completed transaction overview
@@ -105,7 +101,7 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
 
 
 {/* ACTIVITY COUNTS */}
-<div className="relative left-2 top-3 grid w-[96%] grid-cols-3 gap-2">
+<div className="relative left-2.5 top-3 grid w-[96%] grid-cols-3 gap-2">
 
 {/* DEPOSITS */}
 <div className="flex h-[58px] w-full items-center gap-3 rounded-[8px] border border-emerald-500/25 bg-emerald-500/[0.045] px-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
@@ -190,7 +186,7 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
 <div className="h-4" />
 
 {/* LARGEST TRANSACTIONS */}
-<div className="relative left-2 top-1.5 grid w-[96%] grid-cols-2 gap-2">
+<div className="relative left-2.5 top-1.5 grid w-[96%] grid-cols-2 gap-2">
 
 {/* LARGEST DEPOSIT */}
 <div className="flex h-auto w-full min-w-0 items-center self-start rounded-[8px] border border-emerald-500/15 bg-emerald-500/[0.035] px-3 py-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
@@ -205,41 +201,47 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
       <div className="h-2" />
 
 {loading ? (
-  <>
-    <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
-    <p className="mt-1 h-3 w-24 animate-pulse rounded bg-white/[0.06]" />
-  </>
-) : summary.largestDeposits.length === 0 ? (
-  <>
-    <p className="text-[14px] font-semibold text-slate-500">
-      —
-    </p>
-    <p className="mt-1 text-[10px] text-slate-500">
-      Largest Deposit
-    </p>
-  </>
-) : (
-  <div className="flex flex-col gap-2">
-    {summary.largestDeposits.map((transaction) => (
-      <div key={transaction.id} className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <p className="text-[15px] font-semibold leading-none tabular-nums text-white">
-            {formatAmount(
-              transaction.amount,
-              transaction.currency
-            )}
-          </p>
-
-          <span className="inline-flex min-w-[30px] h-[18px] items-center justify-center rounded-[4px] border border-white/[0.08] bg-white/[0.04] px-2 text-[9px] font-semibold text-slate-400">
-            {transaction.currency}
-          </span>
-        </div>
-
-        <p className="text-[10px] font-medium leading-none text-slate-300">
-          Largest Deposit
-        </p>
+  <div className="flex flex-col gap-1.5">
+    {displayCurrencies.map((currency) => (
+      <div key={currency} className="relative left-2 flex items-center gap-2">
+        <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
+        <div className="h-[18px] w-10 animate-pulse rounded bg-white/[0.06]" />
       </div>
     ))}
+
+    <div className="h-3 w-24 animate-pulse rounded bg-white/[0.06]" />
+  </div>
+) : (
+  <div className="flex flex-col gap-1.5">
+    {displayCurrencies.map((currency) => {
+      const transaction = summary.largestDeposits.find(
+        (item) => item.currency === currency
+      );
+
+      return (
+        <div key={currency} className="flex flex-col gap-1">
+          <div className="relative left-2 flex items-center gap-2">
+            <p
+              className={`text-[15px] font-semibold leading-none tabular-nums ${
+                transaction ? "text-white" : "text-slate-500"
+              }`}
+            >
+              {transaction
+                ? formatAmount(transaction.amount, currency)
+                : "—"}
+            </p>
+
+            <span className="inline-flex h-[18px] min-w-[30px] items-center justify-center rounded-[4px] border border-white/[0.08] bg-white/[0.04] px-2 text-[9px] font-semibold text-slate-400">
+              {currency}
+            </span>
+          </div>
+
+         <p className="relative left-2 text-[10px] font-medium leading-none text-slate-300">
+  Largest Deposit
+</p>
+        </div>
+      );
+    })}
   </div>
 )}
 
@@ -265,7 +267,7 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
 {loading ? (
   <div className="flex flex-col gap-1.5">
     {displayCurrencies.map((currency) => (
-      <div key={currency} className="flex items-center gap-2">
+      <div key={currency} className="relative left-2 flex items-center gap-2">
         <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
         <div className="h-[18px] w-10 animate-pulse rounded bg-white/[0.06]" />
       </div>
@@ -282,7 +284,7 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
 
   return (
     <div key={currency} className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
+      <div className="relative left-2 flex items-center gap-2">
         <p
           className={`text-[15px] font-semibold leading-none tabular-nums ${
             transaction ? "text-white" : "text-slate-500"
@@ -298,9 +300,9 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
         </span>
       </div>
 
-      <p className="text-[10px] font-medium leading-none text-slate-300">
-        Largest Withdrawal
-      </p>
+<p className="relative left-2 text-[10px] font-medium leading-none text-slate-300">
+  Largest Withdrawal
+</p>
     </div>
   );
 })}

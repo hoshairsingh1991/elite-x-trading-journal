@@ -7,6 +7,20 @@ import type {
 
 import { formatBreakdown } from "@/lib/capital/calculations";
 
+function getBreakdownLines(
+  transactions: CapitalTransaction[],
+  baseCurrency: string
+): string[] {
+  const lines = formatBreakdown(transactions).split(" · ");
+
+  return lines.sort((a, b) => {
+    const aIsBase = a.startsWith(baseCurrency);
+    const bIsBase = b.startsWith(baseCurrency);
+
+    return Number(bIsBase) - Number(aIsBase);
+  });
+}
+
 type BrokerageAccountsCardProps = {
   accounts: BrokerageAccount[];
   completedTransactions: CapitalTransaction[];
@@ -138,12 +152,32 @@ return (
   {account.baseCurrency}
 </td>
 
-<td className="px-2 py-3.5 text-center text-[12px] font-semibold text-emerald-400 tabular-nums">
-  {formatBreakdown(accountDeposits)}
+<td className="px-2 py-3.5 text-center">
+  <div className="flex flex-col items-center gap-1 whitespace-nowrap tabular-nums">
+    {getBreakdownLines(accountDeposits, account.baseCurrency).map((line) => (
+      <span
+        key={line}
+        className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400"
+      >
+        <ArrowUp size={11} strokeWidth={1.5} />
+        {line}
+      </span>
+    ))}
+  </div>
 </td>
 
-<td className="px-2 py-3.5 text-center text-[12px] font-semibold text-rose-400 tabular-nums">
-  {formatBreakdown(accountWithdrawals)}
+<td className="px-2 py-3.5 text-center">
+  <div className="flex flex-col items-center gap-1 whitespace-nowrap tabular-nums">
+    {getBreakdownLines(accountWithdrawals, account.baseCurrency).map((line) => (
+      <span
+        key={line}
+        className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-400"
+      >
+        <ArrowDown size={11} strokeWidth={1.5} />
+        {line}
+      </span>
+    ))}
+  </div>
 </td>
 
 <td className="px-2 py-3.5 text-center">

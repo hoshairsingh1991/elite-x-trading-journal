@@ -163,14 +163,8 @@ const axisMaximum = niceStep * TICK_COUNT;
       {/* HEADER */}
       <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3">
 
-        <div className="relative left-4 top-1 flex items-center gap-3">
-          <Activity
-            size={17}
-            strokeWidth={1.8}
-            className="shrink-0 text-slate-300"
-          />
-
-          <div>
+<div className="relative left-4 top-1">
+  <div>
             <h3 className="text-[14px] font-semibold text-white">
               Funding Activity
             </h3>
