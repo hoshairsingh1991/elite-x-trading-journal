@@ -112,8 +112,8 @@ export default function BrokerageAccountsCard({
 const isSelected = accountFilter === account.id;
 
 const displayAccountName =
-  account.name.length > 14
-    ? `${account.name.slice(0, 13)}…`
+  account.name.length > 18
+    ? `${account.name.slice(0, 17)}…`
     : account.name;
 
 return (
