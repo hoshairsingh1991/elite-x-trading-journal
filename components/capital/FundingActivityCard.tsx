@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from "react";
 import { Activity } from "lucide-react";
+import { createPortal } from "react-dom";
 
 import type { CurrencyCode } from "@/lib/capital/types";
 import type { MonthlyFundingActivity } from "@/lib/capital/analytics";
@@ -29,11 +30,28 @@ function formatAmount(
   amount: number,
   currency: CurrencyCode
 ): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
+  const fractionDigits = currency === "JPY" ? 0 : 2;
+
+  const formattedAmount = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
   }).format(amount);
+
+  return `${currency} ${formattedAmount}`;
+}
+
+function formatMonthYear(month: string): string {
+  const parsed = new Date(`${month}-01T00:00:00Z`);
+
+  if (Number.isNaN(parsed.getTime())) {
+    return month;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(parsed);
 }
 
 function formatAxisValue(
@@ -85,8 +103,47 @@ export default function FundingActivityCard({
     [data]
   );
 
-  const [chartCurrency, setChartCurrency] =
-    useState<CurrencyCode>("CAD");
+const [chartCurrency, setChartCurrency] =
+  useState<CurrencyCode>("CAD");
+
+const [hoveredMonth, setHoveredMonth] = useState<{
+  item: MonthlyFundingActivity;
+  left: number;
+  top: number;
+} | null>(null);
+
+const showMonthTooltip = (
+  item: MonthlyFundingActivity,
+  element: HTMLElement
+) => {
+  const rect = element.getBoundingClientRect();
+
+  const tooltipWidth = 208;
+  const gap = 10;
+
+  // Keep the tooltip inside the viewport horizontally.
+  const maxLeft = Math.max(
+    8,
+    window.innerWidth - tooltipWidth - 8
+  );
+
+  const left = Math.min(
+    Math.max(
+      rect.left + rect.width / 2 - tooltipWidth / 2,
+      8
+    ),
+    maxLeft
+  );
+
+  // Position tooltip exactly 10px above the hovered bar.
+  const top = rect.top - gap;
+
+  setHoveredMonth({
+    item,
+    left,
+    top,
+  });
+};
 
   const effectiveCurrency: CurrencyCode =
     currencyFilter !== "ALL"
@@ -156,6 +213,17 @@ const axisMaximum = niceStep * TICK_COUNT;
     availableCurrencies.length > 0
       ? availableCurrencies
       : CURRENCIES;
+
+      const hoveredNetFunding = hoveredMonth
+  ? hoveredMonth.item.deposits - hoveredMonth.item.withdrawals
+  : 0;
+
+const netFundingColor =
+  hoveredNetFunding > 0
+    ? "text-emerald-400"
+    : hoveredNetFunding < 0
+      ? "text-rose-400"
+      : "text-slate-300";
 
   return (
     <section className="flex min-w-0 flex-col overflow-hidden rounded-[8px] border border-white/[0.07] bg-[#091321] shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
@@ -321,27 +389,49 @@ const axisMaximum = niceStep * TICK_COUNT;
                         className="flex h-full min-w-0 flex-1 items-end justify-center gap-1"
                       >
 
-                        <div
-                          title={`Deposits: ${formatAmount(
-                            item.deposits,
-                            effectiveCurrency
-                          )}`}
-                          className="relative z-[1] w-[18px] max-w-[40%] rounded-t-[2px] bg-emerald-400/90 transition-colors duration-200 hover:bg-emerald-300"
-                          style={{
-                            height: `${depositHeight}px`,
-                          }}
-                        />
+{/* DEPOSIT BAR */}
+<div
+  role="img"
+  tabIndex={depositHeight > 0 ? 0 : -1}
+  aria-label={`Deposits for ${formatMonthYear(item.month)}: ${formatAmount(
+    item.deposits,
+    item.currency
+  )}`}
+  onMouseEnter={(event) =>
+    showMonthTooltip(item, event.currentTarget)
+  }
+  onMouseLeave={() => setHoveredMonth(null)}
+  onFocus={(event) =>
+    showMonthTooltip(item, event.currentTarget)
+  }
+  onBlur={() => setHoveredMonth(null)}
+  className="relative z-[1] w-[18px] max-w-[40%] rounded-t-[2px] bg-emerald-400/90 transition-colors duration-200 hover:bg-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+  style={{
+    height: `${depositHeight}px`,
+  }}
+/>
 
-                        <div
-                          title={`Withdrawals: ${formatAmount(
-                            item.withdrawals,
-                            effectiveCurrency
-                          )}`}
-                          className="relative z-[1] w-[18px] max-w-[40%] rounded-t-[2px] bg-rose-400/90 transition-colors duration-200 hover:bg-rose-300"
-                          style={{
-                            height: `${withdrawalHeight}px`,
-                          }}
-                        />
+{/* WITHDRAWAL BAR */}
+<div
+  role="img"
+  tabIndex={withdrawalHeight > 0 ? 0 : -1}
+  aria-label={`Withdrawals for ${formatMonthYear(item.month)}: ${formatAmount(
+    item.withdrawals,
+    item.currency
+  )}`}
+  onMouseEnter={(event) =>
+    showMonthTooltip(item, event.currentTarget)
+  }
+  onMouseLeave={() => setHoveredMonth(null)}
+  onFocus={(event) =>
+    showMonthTooltip(item, event.currentTarget)
+  }
+  onBlur={() => setHoveredMonth(null)}
+  className="relative z-[1] w-[18px] max-w-[40%] rounded-t-[2px] bg-rose-400/90 transition-colors duration-200 hover:bg-rose-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
+  style={{
+    height: `${withdrawalHeight}px`,
+  }}
+/>
 
                       </div>
                     );
@@ -380,6 +470,88 @@ const axisMaximum = niceStep * TICK_COUNT;
         )}
 
       </div>
+
+      {/* MONTHLY FUNDING TOOLTIP */}
+      {hoveredMonth &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="pointer-events-none fixed z-[9999]"
+style={{
+  left: hoveredMonth.left,
+  top: hoveredMonth.top,
+  transform: "translateY(-100%)",
+}}
+          >
+            <div
+  className="relative w-[208px] rounded-[8px] border border-white/[0.18] bg-[#0C1928] shadow-[0_12px_32px_rgba(0,0,0,0.48)]"
+  style={{ padding: "10px 14px" }}
+>
+
+              {/* MONTH */}
+              <p className="mb-2 text-[11px] font-semibold text-slate-100">
+                {formatMonthYear(hoveredMonth.item.month)}
+              </p>
+
+              {/* DEPOSITS */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] text-slate-400">
+                  Deposits
+                </span>
+
+                <span className="text-[11px] font-semibold tabular-nums text-emerald-400">
+                  {formatAmount(
+                    hoveredMonth.item.deposits,
+                    hoveredMonth.item.currency
+                  )}
+                </span>
+              </div>
+
+              {/* WITHDRAWALS */}
+              <div className="mt-1 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-slate-400">
+                  Withdrawals
+                </span>
+
+                <span className="text-[11px] font-semibold tabular-nums text-rose-400">
+                  {formatAmount(
+                    hoveredMonth.item.withdrawals,
+                    hoveredMonth.item.currency
+                  )}
+                </span>
+              </div>
+
+              {/* DIVIDER */}
+              <div className="my-1.5 border-t border-white/[0.12]" />
+
+              {/* NET FUNDING */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-semibold text-slate-200">
+                  Net Funding
+                </span>
+
+                <span
+                  className={`text-[11px] font-semibold tabular-nums ${netFundingColor}`}
+                >
+                  {formatAmount(
+                    hoveredNetFunding,
+                    hoveredMonth.item.currency
+                  )}
+                </span>
+              </div>
+
+              {/* TOOLTIP POINTER */}
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 top-full -translate-x-1/2 border-x-[7px] border-t-[7px] border-x-transparent border-t-[#0C1928]"
+              />
+
+            </div>
+          </div>,
+          document.body
+        )}
+
     </section>
   );
 }

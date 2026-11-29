@@ -42,7 +42,11 @@ export default function PendingActivityPanel({
   loading = false,
 }: PendingActivityPanelProps) {
   return (
-    <aside className="flex min-w-0 flex-col overflow-hidden rounded-[8px] border border-white/[0.07] bg-[#091321] shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
+<aside
+  className={`relative flex min-w-0 flex-col overflow-hidden rounded-[8px] border border-white/[0.07] bg-[#091321] shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)] ${
+    pendingTransactions.length === 1 ? "h-full" : ""
+  }`}
+>
 
       {/* HEADER */}
       <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-4">
@@ -160,8 +164,15 @@ export default function PendingActivityPanel({
           </div>
         )}
 <div className="h-1.5" />
+
         {/* PENDING TOTALS */}
-        <div className="mt-auto border-t border-white/[0.06] pt-3">
+        <div
+  className={`border-t border-white/[0.06] pt-3 ${
+    pendingTransactions.length === 1
+      ? "absolute bottom-4 left-4 right-4"
+      : "mt-auto"
+  }`}
+>
 <div className="h-1" />
           <div className="relative left-4 mb-2 flex items-center justify-between">
             <span className="text-[11px] text-slate-500">

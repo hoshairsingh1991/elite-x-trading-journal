@@ -612,4 +612,6 @@ git commit -m "fix(capital): reset add transaction form defaults"
 git commit -m "Add capital transaction editing support"
 git commit -m "Complete capital transaction history pagination"
 git commit -m "Add Capital transaction deletion flow"
+git commit -m "Polish Capital Management UI"
+
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

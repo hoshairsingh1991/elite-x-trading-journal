@@ -663,7 +663,7 @@ const closePendingTransactionAction = () => {
             {/* ACCOUNT TABLE + PENDING ACTIVITY */}
             {/* ================================================= */}
 
-           <div className="relative left-3 mt-5 grid w-[98%] grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_310px]">
+          <div className="relative left-3 mt-5 grid w-[98%] grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_310px]">
 
                             {/* ACCOUNT TABLE */}
 

@@ -188,62 +188,168 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
 {/* LARGEST TRANSACTIONS */}
 <div className="relative left-2.5 top-1.5 grid w-[96%] grid-cols-2 gap-2">
 
-{/* LARGEST DEPOSIT */}
-<div className="flex h-auto w-full min-w-0 items-center self-start rounded-[8px] border border-emerald-500/15 bg-emerald-500/[0.035] px-3 py-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
+  {/* LARGEST DEPOSIT */}
+  <div className="flex h-auto w-full min-w-0 items-center self-start rounded-[8px] border border-emerald-500/15 bg-emerald-500/[0.035] px-3 py-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
+
+    <div className="relative left-2 flex items-center gap-3">
+
+      {/* ICON */}
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-emerald-500/15 bg-emerald-500/[0.12] text-emerald-400">
+        <ArrowDownToLine size={17} />
+      </div>
+
+      {/* CONTENT */}
+      <div className="min-w-0">
+        <div className="h-2" />
+
+        {loading ? (
+          /* LOADING STATE */
+          <div className="flex flex-col gap-2">
+
+            {/* LABEL SKELETON */}
+            <div className="relative left-2 h-3 w-28 animate-pulse rounded bg-white/[0.08]" />
+
+            {/* CURRENCY SKELETONS */}
+            {displayCurrencies.map((currency) => (
+              <div
+                key={currency}
+                className="relative left-2 flex items-center gap-2"
+              >
+                <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
+
+                <div className="h-[18px] w-10 animate-pulse rounded bg-white/[0.06]" />
+              </div>
+            ))}
+
+          </div>
+        ) : (
+          /* LOADED STATE */
+          <div className="flex flex-col gap-2">
+
+            {/* SINGLE LABEL ABOVE CURRENCY VALUES */}
+            <p className="relative left-2 text-[12px] font-semibold leading-none text-slate-200">
+              Largest Deposit
+            </p>
+
+            {/* CURRENCY BREAKDOWN */}
+            <div className="flex flex-col gap-1.5">
+
+              {displayCurrencies.map((currency) => {
+                const transaction = summary.largestDeposits.find(
+                  (item) => item.currency === currency
+                );
+
+                return (
+                  <div
+                    key={currency}
+                    className="relative left-2 flex items-center gap-2"
+                  >
+                    <p
+                      className={`text-[16px] font-semibold leading-none tabular-nums ${
+                        transaction ? "text-emerald-400" : "text-slate-500"
+                      }`}
+                    >
+                      {transaction
+                        ? formatAmount(transaction.amount, currency)
+                        : "—"}
+                    </p>
+
+                    <span className="inline-flex h-[22px] min-w-[30px] items-center justify-center rounded-[4px] border border-white/[0.08] bg-white/[0.04] px-2 text-[9px] font-semibold text-slate-400">
+                      {currency}
+                    </span>
+                  </div>
+                );
+              })}
+
+            </div>
+
+          </div>
+        )}
+
+        <div className="h-3" />
+      </div>
+
+    </div>
+
+  </div>
+
+{/* LARGEST WITHDRAWAL */}
+<div className="flex h-auto w-full min-w-0 items-center self-start rounded-[8px] border border-rose-500/15 bg-rose-500/[0.035] px-3 py-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
 
   <div className="relative left-2 flex items-center gap-3">
 
-    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-emerald-500/15 bg-emerald-500/[0.12] text-emerald-400">
-      <ArrowDownToLine size={17} />
+    {/* ICON */}
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-rose-500/15 bg-rose-500/[0.12] text-rose-400">
+      <ArrowUpFromLine size={17} />
     </div>
 
+    {/* CONTENT */}
     <div className="min-w-0">
       <div className="h-2" />
 
-{loading ? (
-  <div className="flex flex-col gap-1.5">
-    {displayCurrencies.map((currency) => (
-      <div key={currency} className="relative left-2 flex items-center gap-2">
-        <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
-        <div className="h-[18px] w-10 animate-pulse rounded bg-white/[0.06]" />
-      </div>
-    ))}
+      {loading ? (
+        /* LOADING STATE */
+        <div className="flex flex-col gap-2">
 
-    <div className="h-3 w-24 animate-pulse rounded bg-white/[0.06]" />
-  </div>
-) : (
-  <div className="flex flex-col gap-1.5">
-    {displayCurrencies.map((currency) => {
-      const transaction = summary.largestDeposits.find(
-        (item) => item.currency === currency
-      );
+          {/* LABEL SKELETON */}
+          <div className="relative left-2 h-3 w-32 animate-pulse rounded bg-white/[0.08]" />
 
-      return (
-        <div key={currency} className="flex flex-col gap-1">
-          <div className="relative left-2 flex items-center gap-2">
-            <p
-              className={`text-[15px] font-semibold leading-none tabular-nums ${
-                transaction ? "text-white" : "text-slate-500"
-              }`}
+          {/* CURRENCY SKELETONS */}
+          {displayCurrencies.map((currency) => (
+            <div
+              key={currency}
+              className="relative left-2 flex items-center gap-2"
             >
-              {transaction
-                ? formatAmount(transaction.amount, currency)
-                : "—"}
-            </p>
+              <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
 
-            <span className="inline-flex h-[18px] min-w-[30px] items-center justify-center rounded-[4px] border border-white/[0.08] bg-white/[0.04] px-2 text-[9px] font-semibold text-slate-400">
-              {currency}
-            </span>
+              <div className="h-[18px] w-10 animate-pulse rounded bg-white/[0.06]" />
+            </div>
+          ))}
+
+        </div>
+      ) : (
+        /* LOADED STATE */
+        <div className="flex flex-col gap-2">
+
+          {/* SINGLE LABEL ABOVE CURRENCY VALUES */}
+          <p className="relative left-2 text-[11px] font-semibold leading-none text-slate-200">
+            Largest Withdrawal
+          </p>
+
+          {/* CURRENCY BREAKDOWN */}
+          <div className="flex flex-col gap-1.5">
+
+            {displayCurrencies.map((currency) => {
+              const transaction = summary.largestWithdrawals.find(
+                (item) => item.currency === currency
+              );
+
+              return (
+                <div
+                  key={currency}
+                  className="relative left-2 flex items-center gap-2"
+                >
+                  <p
+                    className={`text-[16px] font-semibold leading-none tabular-nums ${
+                      transaction ? "text-rose-400" : "text-slate-500"
+                    }`}
+                  >
+                    {transaction
+                      ? formatAmount(transaction.amount, currency)
+                      : "—"}
+                  </p>
+
+                  <span className="inline-flex h-[22px] min-w-[30px] items-center justify-center rounded-[4px] border border-white/[0.08] bg-white/[0.04] px-2 text-[9px] font-semibold text-slate-400">
+                    {currency}
+                  </span>
+                </div>
+              );
+            })}
+
           </div>
 
-         <p className="relative left-2 text-[10px] font-medium leading-none text-slate-300">
-  Largest Deposit
-</p>
         </div>
-      );
-    })}
-  </div>
-)}
+      )}
 
       <div className="h-3" />
     </div>
@@ -252,72 +358,7 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
 
 </div>
 
-{/* LARGEST WITHDRAWAL */}
-<div className="flex h-auto w-full min-w-0 items-center self-start rounded-[8px] border border-rose-500/15 bg-rose-500/[0.035] px-3 py-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.16)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
-
-  <div className="relative left-2 flex items-center gap-3">
-
-    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-rose-500/15 bg-rose-500/[0.12] text-rose-400">
-      <ArrowUpFromLine size={17} />
-    </div>
-
-    <div className="min-w-0">
-      <div className="h-2" />
-
-{loading ? (
-  <div className="flex flex-col gap-1.5">
-    {displayCurrencies.map((currency) => (
-      <div key={currency} className="relative left-2 flex items-center gap-2">
-        <div className="h-4 w-20 animate-pulse rounded bg-white/[0.08]" />
-        <div className="h-[18px] w-10 animate-pulse rounded bg-white/[0.06]" />
-      </div>
-    ))}
-
-    <div className="h-3 w-24 animate-pulse rounded bg-white/[0.06]" />
-  </div>
-) : (
-  <div className="flex flex-col gap-1.5">
-{displayCurrencies.map((currency) => {
-  const transaction = summary.largestWithdrawals.find(
-    (item) => item.currency === currency
-  );
-
-  return (
-    <div key={currency} className="flex flex-col gap-1">
-      <div className="relative left-2 flex items-center gap-2">
-        <p
-          className={`text-[15px] font-semibold leading-none tabular-nums ${
-            transaction ? "text-white" : "text-slate-500"
-          }`}
-        >
-          {transaction
-            ? formatAmount(transaction.amount, currency)
-            : "—"}
-        </p>
-
-        <span className="inline-flex h-[18px] min-w-[30px] items-center justify-center rounded-[4px] border border-white/[0.08] bg-white/[0.04] px-2 text-[9px] font-semibold text-slate-400">
-          {currency}
-        </span>
-      </div>
-
-<p className="relative left-2 text-[10px] font-medium leading-none text-slate-300">
-  Largest Withdrawal
-</p>
-    </div>
-  );
-})}
-  </div>
-)}
-
-<div className="h-3" />
-    </div>
-
-  </div>
-
 </div>
-
-</div>
-
 
 </div>
 
