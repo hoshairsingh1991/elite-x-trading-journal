@@ -3108,16 +3108,13 @@ noteId={
                       Create your first trading note.
                     </p>
 
-                    <button
-                      onClick={
-                        handleCreateNote
-                      }
-                      className="mt-8 rounded-2xl bg-[#0b1730] px-6 py-3 font-medium text-blue-400 transition-all hover:bg-[#132347]"
-                    >
-
-                      Create Note
-
-                    </button>
+<button
+  onClick={handleCreateNote}
+  className="mt-8 rounded-[8px] bg-[#0b1730] font-medium text-blue-400 transition-all hover:bg-[#132347]"
+  style={{ padding: "6px 10px" }}
+>
+  Create Note
+</button>
 
                   </div>
 

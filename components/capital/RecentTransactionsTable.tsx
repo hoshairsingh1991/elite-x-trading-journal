@@ -438,14 +438,15 @@ export default function RecentTransactionsTable({
 )}
 
 {!loading && !error && transactions.length === 0 && (
-  <tr>
-    <td
-      colSpan={8}
-      className="px-5 py-10 text-center text-[12px] text-slate-500"
-    >
-      No transactions match the selected filters.
-    </td>
-  </tr>
+<tr>
+  <td
+    colSpan={8}
+    className="text-center text-[12px] text-slate-500"
+    style={{ padding: "6px 10px" }}
+  >
+    No transactions match the selected filters.
+  </td>
+</tr>
 )}
 
           </tbody>

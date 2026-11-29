@@ -1220,20 +1220,21 @@ onClick={() => {
         </div>
       ))}
 
-    {/* EMPTY STATE */}
-    {accounts.filter((account) => account.status === "ACTIVE").length === 0 && (
-      <div className="rounded-[8px] border border-dashed border-white/[0.10] px-4 py-8 text-center">
+{/* EMPTY STATE */}
+{accounts.filter((account) => account.status === "ACTIVE").length === 0 && (
+  <div
+    className="rounded-[8px] border border-dashed border-white/[0.10] text-center"
+    style={{ padding: "6px 10px" }}
+  >
+    <p className="text-[12px] font-medium text-slate-300">
+      No active accounts
+    </p>
 
-        <p className="text-[12px] font-medium text-slate-300">
-          No active accounts
-        </p>
-
-        <p className="mt-1 text-[11px] text-slate-500">
-          Create an account to start recording capital transactions.
-        </p>
-
-      </div>
-    )}
+    <p className="mt-1 text-[11px] text-slate-500">
+      Create an account to start recording capital transactions.
+    </p>
+  </div>
+)}
 
   </div>
 
@@ -1335,12 +1336,15 @@ onClick={() => {
         </div>
       ))}
 
-    {/* EMPTY STATE */}
-    {accounts.filter((account) => account.status === "CLOSED").length === 0 && (
-      <p className="rounded-[8px] border border-dashed border-white/[0.07] px-4 py-5 text-center text-[11px] text-slate-500">
-        No archived accounts.
-      </p>
-    )}
+{/* EMPTY STATE */}
+{accounts.filter((account) => account.status === "CLOSED").length === 0 && (
+  <p
+    className="rounded-[8px] border border-dashed border-white/[0.07] text-center text-[11px] text-slate-500"
+    style={{ padding: "6px 10px" }}
+  >
+    No archived accounts.
+  </p>
+)}
 
   </div>
 

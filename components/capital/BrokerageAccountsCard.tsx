@@ -221,14 +221,15 @@ return (
   ))}
 
             {accounts.length === 0 && (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-5 py-10 text-center text-[12px] text-slate-500"
-                >
-                  No accounts match the selected filters.
-                </td>
-              </tr>
+<tr>
+  <td
+    colSpan={7}
+    className="text-center text-[12px] text-slate-500"
+    style={{ padding: "6px 10px" }}
+  >
+    No accounts match the selected filters.
+  </td>
+</tr>
             )}
           </tbody>
         </table>
