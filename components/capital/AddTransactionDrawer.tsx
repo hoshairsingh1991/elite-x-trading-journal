@@ -27,7 +27,6 @@ import {
   ArrowLeftRight,
   ArrowDownLeft,
   ChevronDown,
-  Paperclip,
   Pencil,
   Plus,
   X,
@@ -35,18 +34,57 @@ import {
 
 import { CURRENCY_ORDER } from "@/lib/capital/constants";
 
+import {
+  formatMoney,
+  formatDate,
+} from "@/lib/capital/formatters";
+
+import {
+  getTypeLabel,
+} from "@/lib/capital/calculations";
+
+import {
+  getAccountName,
+} from "@/lib/capital/helpers";
+
+function TransactionDetailField({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <div
+      className="min-w-0 rounded-[8px] border border-white/[0.07] bg-white/[0.025]"
+      style={{ padding: "6px 10px" }}
+    >
+      <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+        {label}
+      </p>
+
+      <p className="mt-1.5 break-words text-[13px] font-medium text-slate-200">
+        {value || "—"}
+      </p>
+    </div>
+  );
+}
+
+type TransactionDrawerMode = "create" | "view" | "edit";
+
 interface AddTransactionDrawerProps {
   isOpen: boolean;
+  mode: TransactionDrawerMode;
+  selectedTransaction: CapitalTransaction | null;
   accounts: BrokerageAccount[];
   onClose: () => void;
 
   // Create mode
-  onSubmit: (
+  onSubmit?: (
     transaction: CreateCapitalTransactionInput
   ) => Promise<void>;
 
   // Edit mode
-  transactionToEdit?: CapitalTransaction | null;
   onUpdate?: (
     transaction: UpdateCapitalTransactionInput
   ) => Promise<void>;
@@ -54,10 +92,11 @@ interface AddTransactionDrawerProps {
 
 export default function AddTransactionDrawer({
   isOpen,
+  mode,
+  selectedTransaction,
   accounts,
   onClose,
   onSubmit,
-  transactionToEdit = null,
   onUpdate,
 }: AddTransactionDrawerProps) {
 
@@ -109,8 +148,6 @@ const [formCounterparty, setFormCounterparty] =
   const [formNotes, setFormNotes] =
     useState("");
 
-  const [formAttachmentName, setFormAttachmentName] =
-    useState("");
 
   const [showAdditionalDetails, setShowAdditionalDetails] =
     useState(false);
@@ -125,72 +162,60 @@ const [formCounterparty, setFormCounterparty] =
   key: string;
 } | null>(null);
 
-const wasOpenRef = useRef(false);
+
 
 useEffect(() => {
-  if (!isOpen) {
-    wasOpenRef.current = false;
-    return;
-  }
-
-  // Reset only when the drawer transitions from closed to open.
-  if (wasOpenRef.current) {
-    return;
-  }
-
-  wasOpenRef.current = true;
+  if (!isOpen) return;
 
   setFormError("");
 
-  // EDIT MODE: Populate the form from the selected transaction.
-  if (transactionToEdit) {
-    setFormType(transactionToEdit.type);
+// VIEW / EDIT MODE: Populate the form from the selected transaction.
+if (mode !== "create" && selectedTransaction) {
+    setFormType(selectedTransaction.type);
 
-    setFormFromAccount(transactionToEdit.fromAccountId ?? "");
-    setFormToAccount(transactionToEdit.toAccountId ?? "");
+    setFormFromAccount(selectedTransaction.fromAccountId ?? "");
+    setFormToAccount(selectedTransaction.toAccountId ?? "");
 
-    setFormAmount(String(transactionToEdit.amount));
-    setFormCurrency(transactionToEdit.currency);
+    setFormAmount(String(selectedTransaction.amount));
+    setFormCurrency(selectedTransaction.currency);
 
     setFormReceivedAmount(
-      transactionToEdit.receivedAmount === null
+      selectedTransaction.receivedAmount === null
         ? ""
-        : String(transactionToEdit.receivedAmount)
+        : String(selectedTransaction.receivedAmount)
     );
 
     setFormReceivedCurrency(
-      transactionToEdit.receivedCurrency ??
-        transactionToEdit.currency
+      selectedTransaction.receivedCurrency ??
+        selectedTransaction.currency
     );
 
     setFormExchangeRate(
-      transactionToEdit.exchangeRate === null
+      selectedTransaction.exchangeRate === null
         ? "1"
-        : String(transactionToEdit.exchangeRate)
+        : String(selectedTransaction.exchangeRate)
     );
 
-    setFormDate(transactionToEdit.date);
+    setFormDate(selectedTransaction.date);
     setFormEffectiveDate(
-      transactionToEdit.effectiveDate ?? ""
+      selectedTransaction.effectiveDate ?? ""
     );
 
-    setFormStatus(transactionToEdit.status);
+    setFormStatus(selectedTransaction.status);
 
-    setFormMethod(transactionToEdit.method);
+    setFormMethod(selectedTransaction.method);
     setFormCounterparty(
-      transactionToEdit.counterpartyInstitution
+      selectedTransaction.counterpartyInstitution
     );
-    setFormReference(transactionToEdit.referenceNumber);
-    setFormNotes(transactionToEdit.notes);
+    setFormReference(selectedTransaction.referenceNumber);
+    setFormNotes(selectedTransaction.notes);
 
-    // Attachments are not currently persisted.
-    setFormAttachmentName("");
 
     setShowAdditionalDetails(
       Boolean(
-        transactionToEdit.counterpartyInstitution ||
-        transactionToEdit.referenceNumber ||
-        transactionToEdit.notes
+        selectedTransaction.counterpartyInstitution ||
+        selectedTransaction.referenceNumber ||
+        selectedTransaction.notes
       )
     );
 
@@ -217,10 +242,9 @@ useEffect(() => {
   setFormCounterparty("");
   setFormReference("");
   setFormNotes("");
-  setFormAttachmentName("");
 
   setShowAdditionalDetails(false);
-}, [isOpen, transactionToEdit]);
+}, [isOpen, mode, selectedTransaction]);
 
   // =====================================================
   // FORM HANDLER
@@ -232,11 +256,23 @@ const handleSubmitTransaction = async (
 ) => {
   event.preventDefault();
 
+  if (mode === "view") return;
+
   if (isSaving) return;
 
   setFormError("");
 
-  const isEditMode = transactionToEdit !== null;
+ const isEditMode = mode === "edit";
+
+ if (isEditMode && !selectedTransaction) {
+  setFormError("Transaction is not available.");
+  return;
+}
+
+if (mode === "create" && !onSubmit) {
+  setFormError("Transaction creation is not available.");
+  return;
+}
 
   if (isEditMode && !onUpdate) {
     setFormError("Transaction update is not available.");
@@ -244,13 +280,13 @@ const handleSubmitTransaction = async (
   }
 
   // EDIT MODE: The existing status cannot be changed here.
-  if (transactionToEdit) {
-    if (transactionToEdit.status === "CANCELLED") {
+  if (mode === "edit" && selectedTransaction) {
+    if (selectedTransaction.status === "CANCELLED") {
       setFormError("Cancelled transactions cannot be edited.");
       return;
     }
 
-    if (formStatus !== transactionToEdit.status) {
+    if (formStatus !== selectedTransaction.status) {
       setFormError(
         "Transaction status cannot be changed while editing."
       );
@@ -258,8 +294,8 @@ const handleSubmitTransaction = async (
     }
   }
 
-  const status = transactionToEdit
-    ? transactionToEdit.status
+  const status = selectedTransaction
+    ? selectedTransaction.status
     : formStatus;
 
   // AMOUNT
@@ -306,8 +342,8 @@ const handleSubmitTransaction = async (
 
 
   // EFFECTIVE DATE
-  const effectiveDate = transactionToEdit
-    ? transactionToEdit.status === "COMPLETED"
+  const effectiveDate = selectedTransaction
+    ? selectedTransaction.status === "COMPLETED"
       ? formEffectiveDate
       : null
     : status === "COMPLETED"
@@ -343,7 +379,7 @@ const handleSubmitTransaction = async (
     formType === "DEPOSIT" &&
     !selectedAccountExists(
       formToAccount,
-      transactionToEdit?.toAccountId
+      selectedTransaction?.toAccountId
     )
   ) {
     setFormError("Select a valid destination account.");
@@ -354,7 +390,7 @@ const handleSubmitTransaction = async (
     formType === "WITHDRAWAL" &&
     !selectedAccountExists(
       formFromAccount,
-      transactionToEdit?.fromAccountId
+      selectedTransaction?.fromAccountId
     )
   ) {
     setFormError("Select a valid source account.");
@@ -365,7 +401,7 @@ const handleSubmitTransaction = async (
     if (
       !selectedAccountExists(
         formFromAccount,
-        transactionToEdit?.fromAccountId
+        selectedTransaction?.fromAccountId
       )
     ) {
       setFormError("Select a valid source account.");
@@ -375,7 +411,7 @@ const handleSubmitTransaction = async (
     if (
       !selectedAccountExists(
         formToAccount,
-        transactionToEdit?.toAccountId
+        selectedTransaction?.toAccountId
       )
     ) {
       setFormError("Select a valid destination account.");
@@ -461,7 +497,7 @@ const handleSubmitTransaction = async (
     // EDIT MODE
     // =====================================================
 
-    if (transactionToEdit) {
+    if (mode === "edit" && selectedTransaction) {
       if (!onUpdate) {
         throw new Error(
           "Transaction update is not available."
@@ -469,11 +505,11 @@ const handleSubmitTransaction = async (
       }
 
       const updatePayload: UpdateCapitalTransactionInput = {
-        transactionId: transactionToEdit.id,
+        transactionId: selectedTransaction.id,
 
         // Optimistic concurrency protection.
         // The backend rejects stale transaction versions.
-        expectedUpdatedAt: transactionToEdit.updatedAt,
+        expectedUpdatedAt: selectedTransaction.updatedAt,
 
         ...transactionPayload,
       };
@@ -510,14 +546,18 @@ const handleSubmitTransaction = async (
       idempotencyKey: idempotencyRef.current.key,
     };
 
-    await onSubmit(transaction);
+   if (!onSubmit) {
+  throw new Error("Transaction creation is not available.");
+}
+
+await onSubmit(transaction);
 
     idempotencyRef.current = null;
 
     onClose();
   } catch (error) {
     console.error(
-      transactionToEdit
+      selectedTransaction
         ? "Failed to update capital transaction:"
         : "Failed to create capital transaction:",
       error
@@ -545,7 +585,7 @@ const getSelectableAccounts = (
   );
 
   // Create mode: only active accounts are selectable.
-  if (!transactionToEdit || !originalAccountId) {
+  if (!selectedTransaction || !originalAccountId) {
     return activeAccounts;
   }
 
@@ -595,13 +635,19 @@ const getSelectableAccounts = (
 
             <div>
 <h2 className="translate-x-3 translate-y-2 text-[20px] leading-none font-bold tracking-tight text-white">
-  {transactionToEdit ? "Edit Transaction" : "Add Transaction"}
+  {mode === "view"
+    ? "Transaction Details"
+    : mode === "edit"
+      ? "Edit Transaction"
+      : "Add Transaction"}
 </h2>
 
 <p className="mt-2 translate-x-3 translate-y-2 text-[12px] text-slate-400">
-  {transactionToEdit
-    ? "Update the recorded brokerage capital movement."
-    : "Record a brokerage capital movement."}
+  {mode === "view"
+    ? "Review the recorded brokerage capital movement."
+    : mode === "edit"
+      ? "Update the recorded brokerage capital movement."
+      : "Record a brokerage capital movement."}
 </p>
             </div>
 
@@ -619,12 +665,265 @@ const getSelectableAccounts = (
 <div className="relative top-2 border-b border-white/10" />
         </div>
 <div className="h-3" />
+
+
         {/* DRAWER BODY */}
 
-<form
-  onSubmit={handleSubmitTransaction}
-  className="flex min-h-0 flex-1 flex-col"
+{mode === "view" ? (
+  selectedTransaction ? (
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-[95%] space-y-5 px-5 py-6">
+<div className="h-1" />
+          {/* TRANSACTION SUMMARY */}
+          <div
+  className="translate-x-2 rounded-[8px] border border-white/[0.07] bg-white/[0.025]"
+  style={{ padding: "6px 10px" }}
 >
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[12px] font-semibold text-slate-300">
+                {getTypeLabel(selectedTransaction.type)}
+              </p>
+
+<span
+  className={`rounded-[6px] border text-[10px] font-semibold ${
+    selectedTransaction.status === "COMPLETED"
+      ? "border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-400"
+      : selectedTransaction.status === "PENDING"
+        ? "border-amber-500/20 bg-amber-500/[0.08] text-amber-400"
+        : "border-rose-500/20 bg-rose-500/[0.08] text-rose-400"
+  }`}
+  style={{ padding: "3px 3px" }}
+>
+  {selectedTransaction.status === "COMPLETED"
+    ? "Completed"
+    : selectedTransaction.status === "PENDING"
+      ? "Pending"
+      : "Cancelled"}
+</span>
+            </div>
+
+<p
+  className={`mt-3 text-[22px] font-bold tracking-tight tabular-nums ${
+    selectedTransaction.type === "DEPOSIT"
+      ? "text-emerald-400"
+      : selectedTransaction.type === "WITHDRAWAL"
+        ? "text-rose-400"
+        : "text-blue-300"
+  }`}
+>
+  {selectedTransaction.currency}{" "}
+  {formatMoney(selectedTransaction.amount)}
+</p>
+
+            {selectedTransaction.type === "TRANSFER" &&
+              selectedTransaction.receivedAmount !== null && (
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Amount received:{" "}
+                  {selectedTransaction.receivedCurrency ?? selectedTransaction.currency}{" "}
+                  {formatMoney(selectedTransaction.receivedAmount)}
+                </p>
+              )}
+          </div>
+<div className="h-2" />
+
+{/* TRANSACTION DETAILS */}
+<div className="translate-x-2">
+            <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+              Transaction Details
+            </p>
+ <div className="h-1" />
+            <div className="grid grid-cols-2 gap-3">
+              <TransactionDetailField
+                label="Transaction Date"
+                value={formatDate(selectedTransaction.date)}
+              />
+
+              <TransactionDetailField
+                label="Effective Date"
+                value={
+                  selectedTransaction.effectiveDate
+                    ? formatDate(selectedTransaction.effectiveDate)
+                    : "—"
+                }
+              />
+
+              {selectedTransaction.type === "DEPOSIT" && (
+                <div className="col-span-2">
+                  <TransactionDetailField
+                    label="Deposit Into"
+                    value={getAccountName(
+                      accounts,
+                      selectedTransaction.toAccountId
+                    )}
+                  />
+                </div>
+              )}
+
+              {selectedTransaction.type === "WITHDRAWAL" && (
+                <div className="col-span-2">
+                  <TransactionDetailField
+                    label="Withdraw From"
+                    value={getAccountName(
+                      accounts,
+                      selectedTransaction.fromAccountId
+                    )}
+                  />
+                </div>
+              )}
+
+              {selectedTransaction.type === "TRANSFER" && (
+                <>
+                  <TransactionDetailField
+                    label="From Account"
+                    value={getAccountName(
+                      accounts,
+                      selectedTransaction.fromAccountId
+                    )}
+                  />
+
+                  <TransactionDetailField
+                    label="To Account"
+                    value={getAccountName(
+                      accounts,
+                      selectedTransaction.toAccountId
+                    )}
+                  />
+
+                  <TransactionDetailField
+                    label="Amount Sent"
+                    value={`${selectedTransaction.currency} ${formatMoney(
+                      selectedTransaction.amount
+                    )}`}
+                  />
+
+                  <TransactionDetailField
+                    label="Amount Received"
+                    value={
+                      selectedTransaction.receivedAmount !== null
+                        ? `${selectedTransaction.receivedCurrency ?? selectedTransaction.currency} ${formatMoney(
+                            selectedTransaction.receivedAmount
+                          )}`
+                        : "—"
+                    }
+                  />
+
+                  <div className="col-span-2">
+                    <TransactionDetailField
+                      label="Exchange Rate"
+                      value={
+                        selectedTransaction.exchangeRate !== null
+                          ? String(selectedTransaction.exchangeRate)
+                          : "—"
+                      }
+                    />
+                  </div>
+                </>
+              )}
+
+              {selectedTransaction.type !== "TRANSFER" && (
+                <>
+                  <TransactionDetailField
+                    label={
+                      selectedTransaction.type === "DEPOSIT"
+                        ? "Deposit Method"
+                        : "Withdrawal Method"
+                    }
+                    value={selectedTransaction.method}
+                  />
+
+                  <TransactionDetailField
+                    label={
+                      selectedTransaction.type === "DEPOSIT"
+                        ? "Source Institution"
+                        : "Destination Institution"
+                    }
+                    value={selectedTransaction.counterpartyInstitution}
+                  />
+                </>
+              )}
+
+              <div className="col-span-2">
+                <TransactionDetailField
+                  label="Reference Number"
+                  value={selectedTransaction.referenceNumber}
+                />
+              </div>
+            </div>
+          </div>
+ <div className="h-2" />
+          {/* NOTES */}
+          <div className="translate-x-2">
+            <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+              Notes
+            </p>
+<div className="h-1" />
+            <div
+              className="min-h-[60px] whitespace-pre-wrap break-words rounded-[8px] border border-white/[0.07] bg-white/[0.025] text-[12px] leading-relaxed text-slate-300"
+              style={{ padding: "6px 10px" }}
+            >
+              {selectedTransaction.notes || "No additional notes."}
+            </div>
+          </div>
+
+          {/* REVERSAL INFORMATION */}
+          {(selectedTransaction.reversalOfTransactionId ||
+            selectedTransaction.reversalReason) && (
+            <div className="translate-x-2">
+              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+                Reversal Information
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <TransactionDetailField
+                  label="Original Transaction ID"
+                  value={
+                    selectedTransaction.reversalOfTransactionId ?? "—"
+                  }
+                />
+
+                <TransactionDetailField
+                  label="Reversal Reason"
+                  value={selectedTransaction.reversalReason ?? "—"}
+                />
+              </div>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* VIEW FOOTER */}
+      <div className="relative flex shrink-0 justify-end bg-[#07111d] px-8 py-5">
+  <div
+    className="absolute inset-x-0 -top-4 border-t border-white/10"
+    aria-hidden="true"
+  />
+
+        <button
+          type="button"
+          onClick={onClose}
+         className="h-10 w-[100px] -translate-x-2 -translate-y-2 rounded-[8px] border border-white/[0.08] text-[13px] font-medium text-slate-300 transition hover:bg-white/[0.05] hover:text-white"
+        >
+          Close
+        </button>
+
+      </div>
+    </>
+  ) : (
+    <div className="flex flex-1 items-center justify-center text-[12px] text-slate-500">
+      Transaction details are unavailable.
+    </div>
+  )
+) : mode === "edit" && !selectedTransaction ? (
+  <div className="flex flex-1 items-center justify-center text-[12px] text-slate-500">
+    Transaction details are unavailable.
+  </div>
+) : (
+  <form
+    onSubmit={handleSubmitTransaction}
+    className="flex min-h-0 flex-1 flex-col"
+  >
 
           <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
 
@@ -732,7 +1031,7 @@ const getSelectableAccounts = (
       </option>
 
 {getSelectableAccounts(
-  transactionToEdit?.toAccountId
+  selectedTransaction?.toAccountId
 ).map((account) => (
   <option key={account.id} value={account.id}>
     {account.name} · {account.broker}
@@ -767,7 +1066,7 @@ const getSelectableAccounts = (
       </option>
 
 {getSelectableAccounts(
-  transactionToEdit?.fromAccountId
+  selectedTransaction?.fromAccountId
 ).map((account) => (
   <option key={account.id} value={account.id}>
     {account.name} · {account.broker}
@@ -804,7 +1103,7 @@ const getSelectableAccounts = (
     </option>
 
 {getSelectableAccounts(
-  transactionToEdit?.fromAccountId
+  selectedTransaction?.fromAccountId
 ).map((account) => (
   <option key={account.id} value={account.id}>
     {account.name} · {account.broker}
@@ -842,7 +1141,7 @@ const getSelectableAccounts = (
   </option>
 
 {getSelectableAccounts(
-  transactionToEdit?.toAccountId
+  selectedTransaction?.toAccountId
 ).map((account) => (
   <option key={account.id} value={account.id}>
     {account.name} · {account.broker}
@@ -1078,18 +1377,18 @@ const getSelectableAccounts = (
 
     <div className="h-1" />
 
-    {transactionToEdit ? (
+    {selectedTransaction ? (
 <div className="flex h-[40px] w-full items-center rounded-[8px] border border-white/[0.06] bg-[#0b1220] px-[10px] text-sm text-slate-300">
   <span
     className={
-      transactionToEdit.status === "COMPLETED"
+      selectedTransaction.status === "COMPLETED"
         ? "relative left-[8px]"
         : ""
     }
   >
-    {transactionToEdit.status === "COMPLETED"
+    {selectedTransaction.status === "COMPLETED"
       ? "Completed"
-      : transactionToEdit.status === "PENDING"
+      : selectedTransaction.status === "PENDING"
         ? "Pending"
         : "Cancelled"}
   </span>
@@ -1120,7 +1419,7 @@ const getSelectableAccounts = (
  <div className="h-2" />
 {/* EFFECTIVE DATE — COMPLETED TRANSACTION EDITS */}
 
-{transactionToEdit?.status === "COMPLETED" && (
+{selectedTransaction?.status === "COMPLETED" && (
   <div className="relative left-2 top-0 w-[100%]">
 
     <div className="relative left-2 top-0">
@@ -1299,45 +1598,7 @@ const getSelectableAccounts = (
 
 <div className="h-1" />
 
-{/* ATTACHMENT */}
 
-<label className="flex cursor-pointer items-center gap-3 rounded-[8px] border border-dashed border-white/[0.12] p-4 transition hover:border-blue-500/40">
-
-  {/* ATTACHMENT CONTENT POSITION */}
-  <div className="relative left-2 top-0 flex min-w-0 flex-1 items-center gap-3">
-
-    <Paperclip
-      size={16}
-      className="shrink-0 text-slate-400"
-    />
-
-    <div className="min-w-0 flex-1">
-        <div className="h-1" />
-      <p className="text-[12px] font-medium text-slate-200">
-        Attach confirmation
-      </p>
-
-      <p className="mt-1 truncate text-[11px] text-slate-500">
-        {formAttachmentName ||
-          "Optional supporting document"}
-      </p>
-      <div className="h-1" />
-    </div>
-
-  </div>
-
-  <input
-    type="file"
-    className="hidden"
-    onChange={(event) =>
-      setFormAttachmentName(
-        event.target.files?.[0]?.name ?? ""
-      )
-    }
-  />
-
-</label>
-<div className="h-2" />
       </div>
     </>
   )}
@@ -1379,7 +1640,7 @@ const getSelectableAccounts = (
     disabled={isSaving}
     className="inline-flex h-10 w-[150px] -translate-x-4 translate-y-2 items-center justify-center gap-2 rounded-[8px] bg-blue-600 text-[14px] font-semibold text-white transition-all duration-200 hover:bg-blue-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
   >
-{transactionToEdit ? (
+{selectedTransaction ? (
   <Pencil size={15} />
 ) : (
   <Plus size={15} />
@@ -1387,7 +1648,7 @@ const getSelectableAccounts = (
 
 {isSaving
   ? "Saving..."
-  : transactionToEdit
+  : selectedTransaction
     ? "Save Changes"
     : "Save Transaction"}
   </button>
@@ -1395,7 +1656,7 @@ const getSelectableAccounts = (
 </div>
 <div className="h-3" />
         </form>
-
+)}
         </div>
       </aside>
     </>

@@ -357,7 +357,7 @@ const displayCurrencies = ["CAD", secondaryCurrency] as const;
   </div>
 
 </div>
-
+<div className="h-2" />
 </div>
 
 </div>

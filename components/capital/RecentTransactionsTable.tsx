@@ -37,6 +37,7 @@ type RecentTransactionsTableProps = {
   error: string | null;
   onRetry: () => void;
   onEdit: (transaction: CapitalTransaction) => void;
+  onView: (transaction: CapitalTransaction) => void;
   onCompletePending: (transaction: CapitalTransaction) => void;
   onCancelPending: (transaction: CapitalTransaction) => void;
   onDelete: (transaction: CapitalTransaction) => void;
@@ -68,6 +69,7 @@ export default function RecentTransactionsTable({
   error,
   onRetry,
   onEdit,
+  onView,
   onCompletePending,
   onCancelPending,
   onDelete,
@@ -206,10 +208,21 @@ export default function RecentTransactionsTable({
             );
 
     return (
-      <tr
-        key={transaction.id}
-        className="h-[48px] border-b border-white/[0.045] transition hover:bg-white/[0.025]"
-      >
+<tr
+  key={transaction.id}
+  tabIndex={0}
+  aria-label={`View ${getTypeLabel(transaction.type)} transaction details`}
+  onClick={() => onView(transaction)}
+  onKeyDown={(event) => {
+    if (event.target !== event.currentTarget) return;
+
+    if (event.key !== "Enter" && event.key !== " ") return;
+
+    event.preventDefault();
+    onView(transaction);
+  }}
+  className="h-[48px] cursor-pointer border-b border-white/[0.045] transition hover:bg-white/[0.025] focus-visible:outline focus-visible:outline-1 focus-visible:outline-blue-500/60"
+>
 
                   <td className="px-2 py-3.5 text-center text-[12px] text-slate-400 tabular-nums">
                     {formatDate(transaction.date)}
@@ -296,7 +309,10 @@ export default function RecentTransactionsTable({
           type="button"
           title="Complete transaction"
           aria-label="Complete pending transaction"
-          onClick={() => onCompletePending(transaction)}
+          onClick={(event) => {
+  event.stopPropagation();
+  onCompletePending(transaction);
+}}
           className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-emerald-500/[0.08] hover:text-emerald-400"
         >
           <CheckCircle2 size={15} strokeWidth={1.8} />
@@ -307,7 +323,10 @@ export default function RecentTransactionsTable({
           type="button"
           title="Cancel transaction"
           aria-label="Cancel pending transaction"
-          onClick={() => onCancelPending(transaction)}
+          onClick={(event) => {
+  event.stopPropagation();
+  onCancelPending(transaction);
+}}
           className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-rose-500/[0.08] hover:text-rose-400"
         >
           <Trash2 size={14} strokeWidth={1.8} />
@@ -321,7 +340,10 @@ export default function RecentTransactionsTable({
             type="button"
             title="Edit transaction"
             aria-label="Edit transaction"
-            onClick={() => onEdit(transaction)}
+           onClick={(event) => {
+  event.stopPropagation();
+  onEdit(transaction);
+}}
             className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-blue-500/[0.08] hover:text-blue-400"
           >
             <Pencil size={14} strokeWidth={1.8} />
@@ -343,7 +365,10 @@ export default function RecentTransactionsTable({
             type="button"
             title="Delete transaction"
             aria-label="Delete transaction"
-            onClick={() => onDelete(transaction)}
+            onClick={(event) => {
+  event.stopPropagation();
+  onDelete(transaction);
+}}
             className="flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-500 transition-all duration-200 hover:scale-110 hover:bg-rose-500/[0.08] hover:text-rose-400"
           >
             <Trash2 size={14} strokeWidth={1.8} />

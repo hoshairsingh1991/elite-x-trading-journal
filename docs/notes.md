@@ -613,5 +613,5 @@ git commit -m "Add capital transaction editing support"
 git commit -m "Complete capital transaction history pagination"
 git commit -m "Add Capital transaction deletion flow"
 git commit -m "Polish Capital Management UI"
-
+git commit -m "Polish Capital Management activity cards"
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

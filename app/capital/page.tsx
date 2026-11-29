@@ -274,7 +274,10 @@ const [currencyFilter, setCurrencyFilter] =
 const [isDrawerOpen, setIsDrawerOpen] =
   useState(false);
 
-  const [transactionToEdit, setTransactionToEdit] =
+const [transactionDrawerMode, setTransactionDrawerMode] =
+  useState<"create" | "view" | "edit">("create");
+
+const [transactionForDrawer, setTransactionForDrawer] =
   useState<CapitalTransaction | null>(null);
 
   const [pendingTransactionAction, setPendingTransactionAction] =
@@ -505,38 +508,50 @@ const capitalActivitySummary = useMemo(
   // FORM HANDLERS
   // ===================================================
 
-const openTransactionDrawer = () => {
-  setPreviewNotice("");
-  setTransactionToEdit(null);
-  setIsDrawerOpen(true);
-};
+  const openTransactionDrawer = () => {
+    setPreviewNotice("");
+    setTransactionDrawerMode("create");
+    setTransactionForDrawer(null);
+    setIsDrawerOpen(true);
+  };
 
-const openEditTransactionDrawer = (
-  transaction: CapitalTransaction
-) => {
-  setPreviewNotice("");
-  setTransactionToEdit(transaction);
-  setIsDrawerOpen(true);
-};
+  const openViewTransactionDrawer = (
+    transaction: CapitalTransaction
+  ) => {
+    setPreviewNotice("");
+    setTransactionDrawerMode("view");
+    setTransactionForDrawer(transaction);
+    setIsDrawerOpen(true);
+  };
 
-const closeTransactionDrawer = () => {
-  setIsDrawerOpen(false);
-  setTransactionToEdit(null);
-};
+  const openEditTransactionDrawer = (
+    transaction: CapitalTransaction
+  ) => {
+    setPreviewNotice("");
+    setTransactionDrawerMode("edit");
+    setTransactionForDrawer(transaction);
+    setIsDrawerOpen(true);
+  };
 
-const openPendingTransactionAction = (
-  transaction: CapitalTransaction,
-  action: "COMPLETE" | "CANCEL"
-) => {
-  setPendingTransactionAction({
-    transaction,
-    action,
-  });
-};
+  const closeTransactionDrawer = () => {
+    setIsDrawerOpen(false);
+    setTransactionDrawerMode("create");
+    setTransactionForDrawer(null);
+  };
 
-const closePendingTransactionAction = () => {
-  setPendingTransactionAction(null);
-};
+  const openPendingTransactionAction = (
+    transaction: CapitalTransaction,
+    action: "COMPLETE" | "CANCEL"
+  ) => {
+    setPendingTransactionAction({
+      transaction,
+      action,
+    });
+  };
+
+  const closePendingTransactionAction = () => {
+    setPendingTransactionAction(null);
+  };
 
   const clearFilters = () => {
     const today = new Date();
@@ -755,6 +770,7 @@ const closePendingTransactionAction = () => {
   onPageChange={transactionHistory.goToPage}
   onRetry={() => setTransactionsRetry((prev) => prev + 1)}
   onEdit={openEditTransactionDrawer}
+  onView={openViewTransactionDrawer}
   onCompletePending={(transaction) =>
     openPendingTransactionAction(transaction, "COMPLETE")
   }
@@ -836,28 +852,38 @@ const closePendingTransactionAction = () => {
       {/* ================================================= */}
 
 <AddTransactionDrawer
+  key={`${transactionDrawerMode}:${transactionForDrawer?.id ?? "new"}`}
   isOpen={isDrawerOpen}
+  mode={transactionDrawerMode}
+  selectedTransaction={transactionForDrawer}
   accounts={accounts}
-  transactionToEdit={transactionToEdit}
   onClose={closeTransactionDrawer}
-  onSubmit={async (transaction) => {
-    await createCapitalTransaction(transaction);
+  onSubmit={
+    transactionDrawerMode === "create"
+      ? async (transaction) => {
+          await createCapitalTransaction(transaction);
 
-    setTransactionsRetry((current) => current + 1);
+          setTransactionsRetry((current) => current + 1);
 
-    setPreviewNotice(
-      "Capital transaction saved successfully."
-    );
-  }}
-  onUpdate={async (transaction) => {
-    await updateCapitalTransaction(transaction);
+          setPreviewNotice(
+            "Capital transaction saved successfully."
+          );
+        }
+      : undefined
+  }
+  onUpdate={
+    transactionDrawerMode === "edit"
+      ? async (transaction) => {
+          await updateCapitalTransaction(transaction);
 
-    setTransactionsRetry((current) => current + 1);
+          setTransactionsRetry((current) => current + 1);
 
-    setPreviewNotice(
-      "Capital transaction updated successfully."
-    );
-  }}
+          setPreviewNotice(
+            "Capital transaction updated successfully."
+          );
+        }
+      : undefined
+  }
 />
 
 <PendingTransactionActionDialog
