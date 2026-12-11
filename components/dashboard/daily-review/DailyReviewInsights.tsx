@@ -5,6 +5,11 @@ import {
 } from "./dailyReviewTypes";
 
 import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import {
   getCurrencySymbol,
 } from "@/lib/fx/currencyFormatting";
 
@@ -200,13 +205,28 @@ export default function DailyReviewInsights({
    * ================================================================
    */
 
-  const closedTrades =
-    selectedTrades.filter(
-      (
-        trade
-      ) =>
-        trade.status !==
-        "OPEN"
+// =====================================================
+// CLOSED LOGICAL TRADES
+// =====================================================
+
+const closedTrades =
+  selectedTrades.filter(
+    (trade) =>
+      !trade.isOpen &&
+      trade.status !== "OPEN"
+  );
+
+const closedLogicalTradeSummaries =
+  groupTradesByLogicalOrder(closedTrades)
+    .map((group) => ({
+      ticker:
+        group.representativeTrade.ticker ||
+        "Unknown",
+
+      ...summarizeLogicalTradeGroup(group),
+    }))
+    .filter(
+      (summary) => !summary.isOpen
     );
 
   /*
@@ -265,36 +285,35 @@ const totalFees =
    * ================================================================
    */
 
-  const wins =
-    closedTrades.filter(
-      (
-        trade
-      ) =>
-        trade.status ===
-        "WIN"
-    ).length;
+// =====================================================
+// WIN / LOSS CLASSIFICATION
+// =====================================================
 
-  const losses =
-    closedTrades.filter(
-      (
-        trade
-      ) =>
-        trade.status ===
-        "LOSS"
-    ).length;
+const winningLogicalTrades =
+  closedLogicalTradeSummaries.filter(
+    (summary) =>
+      summary.status === "WIN"
+  );
 
-  const classifiedTrades =
-    wins +
-    losses;
+const losingLogicalTrades =
+  closedLogicalTradeSummaries.filter(
+    (summary) =>
+      summary.status === "LOSS"
+  );
 
-  const winRate =
-    classifiedTrades > 0
-      ? (
-          wins /
-          classifiedTrades
-        ) *
-        100
-      : 0;
+const wins =
+  winningLogicalTrades.length;
+
+const losses =
+  losingLogicalTrades.length;
+
+const classifiedTrades =
+  wins + losses;
+
+const winRate =
+  classifiedTrades > 0
+    ? (wins / classifiedTrades) * 100
+    : 0;
 
   /*
    * ================================================================
@@ -304,46 +323,36 @@ const totalFees =
    * ================================================================
    */
 
-  const symbolStats =
-    new Map<
-      string,
-      {
-        pnl: number;
-        trades: number;
-      }
-    >();
-
-  closedTrades.forEach(
-    (
-      trade
-    ) => {
-
-      const symbol =
-        trade.ticker ||
-        "Unknown";
-
-      const current =
-        symbolStats.get(
-          symbol
-        ) ?? {
-          pnl: 0,
-          trades: 0,
-        };
-
-      current.pnl +=
-        Number(
-          trade.pnl || 0
-        );
-
-      current.trades +=
-        1;
-
-      symbolStats.set(
-        symbol,
-        current
-      );
+const symbolStats =
+  new Map<
+    string,
+    {
+      pnl: number;
+      trades: number;
     }
-  );
+  >();
+
+closedLogicalTradeSummaries.forEach(
+  (summary) => {
+
+    const symbol =
+      summary.ticker;
+
+    const current =
+      symbolStats.get(symbol) ?? {
+        pnl: 0,
+        trades: 0,
+      };
+
+    current.pnl += summary.pnl;
+    current.trades += 1;
+
+    symbolStats.set(
+      symbol,
+      current
+    );
+  }
+);
 
   /*
    * ================================================================
@@ -468,58 +477,37 @@ const totalFees =
    * ================================================================
    */
 
-  const losingTradePnLs =
-    closedTrades
-      .map(
-        (
-          trade
-        ) =>
-          Number(
-            trade.pnl || 0
-          )
-      )
-      .filter(
-        (
-          pnl
-        ) =>
-          pnl < 0
-      );
+// =====================================================
+// LOSS ANALYSIS — LOGICAL TRADES
+// =====================================================
 
-  const averageLoss =
-    losingTradePnLs.length > 0
-      ? losingTradePnLs.reduce(
-          (
-            sum,
-            pnl
-          ) =>
-            sum +
-            Math.abs(
-              pnl
-            ),
-          0
-        ) /
-        losingTradePnLs.length
-      : 0;
+const losingTradePnLs =
+  losingLogicalTrades.map(
+    (summary) => summary.pnl
+  );
 
-  const largestLoss =
-    losingTradePnLs.length > 0
-      ? Math.max(
-          ...losingTradePnLs.map(
-            (
-              pnl
-            ) =>
-              Math.abs(
-                pnl
-              )
-          )
+const averageLoss =
+  losingTradePnLs.length > 0
+    ? losingTradePnLs.reduce(
+        (sum, pnl) =>
+          sum + Math.abs(pnl),
+        0
+      ) / losingTradePnLs.length
+    : 0;
+
+const largestLoss =
+  losingTradePnLs.length > 0
+    ? Math.max(
+        ...losingTradePnLs.map(
+          (pnl) => Math.abs(pnl)
         )
-      : 0;
+      )
+    : 0;
 
-  const largestLossMultiple =
-    averageLoss > 0
-      ? largestLoss /
-        averageLoss
-      : 0;
+const largestLossMultiple =
+  averageLoss > 0
+    ? largestLoss / averageLoss
+    : 0;
 
   /*
    * ================================================================
@@ -536,54 +524,29 @@ const totalFees =
    * ================================================================
    */
 
-  const hourlyActivity =
-    new Map<
-      number,
-      number
-    >();
+const hourlyActivity = new Map<number, number>();
 
-  selectedTrades.forEach(
-    (
-      trade
-    ) => {
+groupTradesByLogicalOrder(selectedTrades).forEach((group) => {
+  const summary = summarizeLogicalTradeGroup(group);
 
-      const timestamp =
-        parseDateTime(
-          trade.openedAt
-        ) ??
-        parseDateTime(
-          trade.closedAt
-        );
+  const timestamp =
+    parseDateTime(summary.openedAt) ??
+    parseDateTime(group.representativeTrade.openedAt) ??
+    parseDateTime(summary.closedAt) ??
+    parseDateTime(group.representativeTrade.closedAt);
 
-      if (!timestamp) {
-        return;
-      }
+  if (!timestamp) return;
 
-      const hourStart =
-        new Date(
-          timestamp
-        );
+  const hourStart = new Date(timestamp);
+  hourStart.setMinutes(0, 0, 0);
 
-      hourStart.setMinutes(
-        0,
-        0,
-        0
-      );
+  const hourKey = hourStart.getTime();
 
-      const hourKey =
-        hourStart.getTime();
-
-      hourlyActivity.set(
-        hourKey,
-        (
-          hourlyActivity.get(
-            hourKey
-          ) ?? 0
-        ) +
-        1
-      );
-    }
+  hourlyActivity.set(
+    hourKey,
+    (hourlyActivity.get(hourKey) ?? 0) + 1
   );
+});
 
   const mostActivePeriod =
     Array.from(

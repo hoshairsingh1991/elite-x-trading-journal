@@ -8,6 +8,11 @@ import {
   DailyReviewKpisProps,
 } from "./dailyReviewTypes";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 function formatCurrency(
   value: number,
   currency: string
@@ -197,69 +202,59 @@ export default function DailyReviewKpis({
   reportingCurrency,
 }: DailyReviewKpisProps) {
 
-const closedTrades =
-  selectedTrades.filter(
-    (trade) =>
-      !trade.isOpen &&
-      trade.status !== "OPEN"
-  );
+  const totalTrades = totalTradeCount;
 
-const realizedTradeCount =
-  closedTrades.length;
-
-const totalTrades =
-  totalTradeCount;
+  // =====================================================
+  // FINANCIAL TOTALS
+  // =====================================================
 
   const netPnL =
     selectedTrades.reduce(
-      (
-        sum,
-        trade
-      ) =>
-        sum +
-        Number(
-          trade.pnl || 0
-        ),
+      (sum, trade) =>
+        sum + Number(trade.pnl || 0),
       0
     );
 
   const totalFees =
     selectedTrades.reduce(
-      (
-        sum,
-        trade
-      ) =>
-        sum +
-        Number(
-          trade.fees || 0
-        ),
+      (sum, trade) =>
+        sum + Number(trade.fees || 0),
       0
     );
 
   /*
-   * Existing trade.pnl is used as the canonical trade result.
-   * Fees are added back here to display the gross result.
+   * Gross P&L = Net P&L + Fees.
    */
+
   const grossPnL =
-    netPnL +
-    totalFees;
+    netPnL + totalFees;
+
+  // =====================================================
+  // LOGICAL TRADE OUTCOMES
+  // =====================================================
+
+  const closedLogicalTradeSummaries =
+    groupTradesByLogicalOrder(selectedTrades)
+      .map((group) =>
+        summarizeLogicalTradeGroup(group)
+      )
+      .filter(
+        (summary) => !summary.isOpen
+      );
+
+  const realizedTradeCount =
+    closedLogicalTradeSummaries.length;
 
   const wins =
-    selectedTrades.filter(
-      (
-        trade
-      ) =>
-        trade.status ===
-        "WIN"
+    closedLogicalTradeSummaries.filter(
+      (summary) =>
+        summary.status === "WIN"
     );
 
   const losses =
-    selectedTrades.filter(
-      (
-        trade
-      ) =>
-        trade.status ===
-        "LOSS"
+    closedLogicalTradeSummaries.filter(
+      (summary) =>
+        summary.status === "LOSS"
     );
 
   const winCount =
@@ -268,111 +263,92 @@ const totalTrades =
   const lossCount =
     losses.length;
 
-const winRate =
-  realizedTradeCount > 0
-    ? (
-        winCount /
-        realizedTradeCount
-      ) * 100
-    : 0;
+  // =====================================================
+  // WIN RATE
+  // =====================================================
 
-  /*
-   * Daily Profit Factor
-   *
-   * Gross winning P&L /
-   * absolute gross losing P&L
-   */
-  const grossProfit =
+  const winRate =
+    realizedTradeCount > 0
+      ? (winCount / realizedTradeCount) * 100
+      : 0;
+
+  // =====================================================
+  // PROFIT FACTOR
+  // =====================================================
+
+  const winningNetPnL =
     wins.reduce(
-      (
-        sum,
-        trade
-      ) =>
-        sum +
-        Math.max(
-          0,
-          Number(
-            trade.pnl || 0
-          )
-        ),
+      (sum, summary) =>
+        sum + Math.max(0, summary.pnl),
       0
     );
 
-  const grossLoss =
+  const losingNetPnL =
     Math.abs(
       losses.reduce(
-        (
-          sum,
-          trade
-        ) =>
-          sum +
-          Math.min(
-            0,
-            Number(
-              trade.pnl || 0
-            )
-          ),
+        (sum, summary) =>
+          sum + Math.min(0, summary.pnl),
         0
       )
     );
 
   const profitFactor =
-    grossLoss > 0
-      ? grossProfit /
-        grossLoss
-      : grossProfit > 0
+    losingNetPnL > 0
+      ? winningNetPnL / losingNetPnL
+      : winningNetPnL > 0
         ? Infinity
         : 0;
 
-/*
- * Average hold time uses valid CLOSED trades only.
- */
+  // =====================================================
+  // AVERAGE HOLD TIME
+  // =====================================================
 
-const holdTimes =
-  closedTrades
-    .map((trade) => {
-      if (
-        !trade.openedAt ||
-        !trade.closedAt
-      ) {
-        return null;
-      }
+  const holdTimes =
+    closedLogicalTradeSummaries
+      .map((summary) => {
 
-      const entryTime =
-        new Date(
-          trade.openedAt
-        ).getTime();
+        if (
+          !summary.openedAt ||
+          !summary.closedAt
+        ) {
+          return null;
+        }
 
-      const exitTime =
-        new Date(
-          trade.closedAt
-        ).getTime();
+        const entryTime =
+          new Date(
+            summary.openedAt
+          ).getTime();
 
-      if (
-        !Number.isFinite(entryTime) ||
-        !Number.isFinite(exitTime) ||
-        exitTime < entryTime
-      ) {
-        return null;
-      }
+        const exitTime =
+          new Date(
+            summary.closedAt
+          ).getTime();
 
-      return (
-        exitTime - entryTime
-      ) / 60000;
-    })
-    .filter(
-      (minutes): minutes is number =>
-        minutes !== null
-    );
+        if (
+          !Number.isFinite(entryTime) ||
+          !Number.isFinite(exitTime) ||
+          exitTime < entryTime
+        ) {
+          return null;
+        }
 
-const averageHoldTime =
-  holdTimes.length > 0
-    ? holdTimes.reduce(
-        (sum, minutes) =>
-          sum + minutes,
-        0
-      ) / holdTimes.length
-    : null;
+        return (
+          exitTime - entryTime
+        ) / 60000;
+      })
+      .filter(
+        (minutes): minutes is number =>
+          minutes !== null
+      );
+
+  const averageHoldTime =
+    holdTimes.length > 0
+      ? holdTimes.reduce(
+          (sum, minutes) =>
+            sum + minutes,
+          0
+        ) / holdTimes.length
+      : null;
 
   const cards = [
     {
@@ -435,28 +411,25 @@ const averageHoldTime =
         "default",
     },
 
-    {
-      title: "Profit Factor",
-      value:
-        Number.isFinite(
-          profitFactor
-        )
-          ? profitFactor.toFixed(2)
-          : grossProfit > 0
-            ? "∞"
-            : "—",
-      subtitle:
-        "Gross profit / loss",
+{
+  title: "Profit Factor",
+value:
+  winningNetPnL === 0 && losingNetPnL === 0
+    ? "—"
+    : Number.isFinite(profitFactor)
+      ? profitFactor.toFixed(2)
+      : "∞",
+  subtitle: "Net profit / net loss",
       valueColor:
         "default",
-      subtitleColor:
-        profitFactor >= 1.5
-          ? "green"
-          : profitFactor >= 1
-            ? "yellow"
-            : profitFactor > 0
-              ? "red"
-              : "default",
+subtitleColor:
+  profitFactor >= 1.5
+    ? "green"
+    : profitFactor >= 1
+      ? "yellow"
+      : losingNetPnL > 0
+        ? "red"
+        : "default",
     },
 
     {

@@ -618,3 +618,5 @@ git commit -m "Complete Capital Management transaction details and view mode"
 git commit -m "Polish Capital Management and Notes UI spacing"
 git commit -m "Finalize Capital Management account UI polish"
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+git commit -m "Introduce logical trade grouping for Daily Review"
+git commit -m "Complete logical trade grouping in Daily Review analytics"

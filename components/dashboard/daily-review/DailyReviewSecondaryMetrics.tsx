@@ -8,6 +8,11 @@ import {
   getCurrencySymbol,
 } from "@/lib/fx/currencyFormatting";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 interface DailyReviewSecondaryMetricsProps {
   selectedTrades: Trade[];
   activityTrades: Trade[];
@@ -24,6 +29,11 @@ interface SecondaryMetricCardProps {
     | "green"
     | "red"
     | "blue";
+
+  subtitleColor?:
+    | "default"
+    | "green"
+    | "red";
 }
 
 function SecondaryMetricCard({
@@ -31,6 +41,7 @@ function SecondaryMetricCard({
   value,
   subtitle,
   valueColor = "default",
+  subtitleColor = "default",
 }: SecondaryMetricCardProps) {
 
   const valueClasses = {
@@ -43,6 +54,12 @@ function SecondaryMetricCard({
     blue:
       "text-blue-400",
   };
+
+  const subtitleColorClasses = {
+  default: "text-slate-500",
+  green: "text-emerald-400",
+  red: "text-red-400",
+};
 
   return (
     <div
@@ -115,19 +132,19 @@ function SecondaryMetricCard({
       {/* SUBTITLE */}
       {/* ================================================= */}
 
-      <div
-        className="
-          absolute
-          bottom-2.5
-          left-0
-          right-0
-          translate-x-2.5
-          truncate
-          text-[10px]
-          leading-none
-          text-slate-500
-        "
-      >
+<div
+  className={`
+    absolute
+    bottom-2.5
+    left-0
+    right-0
+    translate-x-2.5
+    truncate
+    text-[10px]
+    leading-none
+    ${subtitleColorClasses[subtitleColor]}
+  `}
+>
         {subtitle}
       </div>
 
@@ -179,14 +196,27 @@ export default function DailyReviewSecondaryMetrics({
         trade.status !== "OPEN"
     );
 
+const closedLogicalTradeSummaries =
+  groupTradesByLogicalOrder(closedTrades)
+    .map((group) => ({
+      ticker:
+        group.representativeTrade.ticker ||
+        "Unknown",
+
+      ...summarizeLogicalTradeGroup(group),
+    }))
+    .filter(
+      (summary) => !summary.isOpen
+    );
+
   /*
    * -------------------------------------------------------
    * BASIC PERFORMANCE
    * -------------------------------------------------------
    */
 
-  const totalTrades =
-    closedTrades.length;
+const totalTrades =
+  closedLogicalTradeSummaries.length;
 
   const netPnL =
     closedTrades.reduce(
@@ -218,20 +248,27 @@ export default function DailyReviewSecondaryMetrics({
    * -------------------------------------------------------
    */
 
-  const sortedTrades =
-    [...closedTrades].sort(
-      (a, b) =>
-        Number(b.pnl || 0) -
-        Number(a.pnl || 0)
-    );
+const sortedLogicalTrades =
+  [...closedLogicalTradeSummaries].sort(
+    (a, b) => {
+      const pnlDifference =
+        b.pnl - a.pnl;
 
-  const bestTrade =
-    sortedTrades[0] ?? null;
+      if (pnlDifference !== 0) {
+        return pnlDifference;
+      }
 
-  const worstTrade =
-    sortedTrades[
-      sortedTrades.length - 1
-    ] ?? null;
+      return a.ticker.localeCompare(b.ticker);
+    }
+  );
+
+const bestTrade =
+  sortedLogicalTrades[0] ?? null;
+
+const worstTrade =
+  sortedLogicalTrades[
+    sortedLogicalTrades.length - 1
+  ] ?? null;
 
   /*
    * -------------------------------------------------------
@@ -239,37 +276,33 @@ export default function DailyReviewSecondaryMetrics({
    * -------------------------------------------------------
    */
 
-  const winningTrades =
-    closedTrades.filter(
-      (trade) =>
-        Number(trade.pnl || 0) > 0
-    );
+const winningTrades =
+  closedLogicalTradeSummaries.filter(
+    (summary) => summary.status === "WIN"
+  );
 
-  const losingTrades =
-    closedTrades.filter(
-      (trade) =>
-        Number(trade.pnl || 0) < 0
-    );
+const losingTrades =
+  closedLogicalTradeSummaries.filter(
+    (summary) => summary.status === "LOSS"
+  );
 
-  const averageWinner =
-    winningTrades.length > 0
-      ? winningTrades.reduce(
-          (sum, trade) =>
-            sum +
-            Number(trade.pnl || 0),
-          0
-        ) / winningTrades.length
-      : null;
+const averageWinner =
+  winningTrades.length > 0
+    ? winningTrades.reduce(
+        (sum, summary) =>
+          sum + summary.pnl,
+        0
+      ) / winningTrades.length
+    : null;
 
-  const averageLoser =
-    losingTrades.length > 0
-      ? losingTrades.reduce(
-          (sum, trade) =>
-            sum +
-            Number(trade.pnl || 0),
-          0
-        ) / losingTrades.length
-      : null;
+const averageLoser =
+  losingTrades.length > 0
+    ? losingTrades.reduce(
+        (sum, summary) =>
+          sum + summary.pnl,
+        0
+      ) / losingTrades.length
+    : null;
 
   /*
    * -------------------------------------------------------
@@ -296,13 +329,10 @@ export default function DailyReviewSecondaryMetrics({
    * -------------------------------------------------------
    */
 
-  const feeGrossRatio =
-    Math.abs(grossPnL) > 0
-      ? (
-          Math.abs(totalFees) /
-          Math.abs(grossPnL)
-        ) * 100
-      : null;
+const feeGrossRatio =
+  grossPnL > 0 && totalFees >= 0
+    ? (totalFees / grossPnL) * 100
+    : null;
 
   /*
    * -------------------------------------------------------
@@ -319,47 +349,61 @@ export default function DailyReviewSecondaryMetrics({
       : null;
 
   const cards: SecondaryMetricCardProps[] = [
-    {
-      title:
-        "Best Trade",
+{
+  title:
+    "Best Trade",
 
-      value:
-        bestTrade
-          ? bestTrade.ticker
-          : "—",
+  value:
+    bestTrade
+      ? bestTrade.ticker
+      : "—",
 
-      subtitle:
-        bestTrade
-          ? formatCurrency(
-              Number(bestTrade.pnl || 0),
-              reportingCurrency
-            )
-          : "No trades",
+  subtitle:
+    bestTrade
+      ? formatCurrency(
+          Number(bestTrade.pnl || 0),
+          reportingCurrency
+        )
+      : "No trades",
 
-      valueColor:
-        "default",
-    },
+  valueColor:
+    "default",
 
-    {
-      title:
-        "Worst Trade",
+  subtitleColor:
+    bestTrade?.status === "WIN"
+      ? "green"
+      : bestTrade?.status === "LOSS"
+        ? "red"
+        : "default",
+},
 
-      value:
-        worstTrade
-          ? worstTrade.ticker
-          : "—",
+{
+  title:
+    "Worst Trade",
 
-      subtitle:
-        worstTrade
-          ? formatCurrency(
-              Number(worstTrade.pnl || 0),
-              reportingCurrency
-            )
-          : "No trades",
+  value:
+    worstTrade
+      ? worstTrade.ticker
+      : "—",
 
-      valueColor:
-        "default",
-    },
+  subtitle:
+    worstTrade
+      ? formatCurrency(
+          Number(worstTrade.pnl || 0),
+          reportingCurrency
+        )
+      : "No trades",
+
+  valueColor:
+    "default",
+
+  subtitleColor:
+    worstTrade?.status === "LOSS"
+      ? "red"
+      : worstTrade?.status === "WIN"
+        ? "green"
+        : "default",
+},
 
     {
       title:
@@ -486,16 +530,20 @@ export default function DailyReviewSecondaryMetrics({
 
           {cards.map(
             (card) => (
-              <SecondaryMetricCard
-                key={card.title}
-                title={card.title}
-                value={card.value}
-                subtitle={card.subtitle}
-                valueColor={
-                  card.valueColor ??
-                  "default"
-                }
-              />
+<SecondaryMetricCard
+  key={card.title}
+  title={card.title}
+  value={card.value}
+  subtitle={card.subtitle}
+  valueColor={
+    card.valueColor ??
+    "default"
+  }
+  subtitleColor={
+    card.subtitleColor ??
+    "default"
+  }
+/>
             )
           )}
 

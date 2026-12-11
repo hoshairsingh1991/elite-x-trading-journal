@@ -11,6 +11,11 @@ import {
 } from "./dailyReviewTypes";
 
 import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import {
   getCurrencySymbol,
 } from "@/lib/fx/currencyFormatting";
 
@@ -77,77 +82,49 @@ const [
     y: number;
   } | null>(null);
 
-  const activity = useMemo(() => {
+const logicalTradeGroups = useMemo(
+  () => groupTradesByLogicalOrder(activityTrades),
+  [activityTrades]
+);
 
-    return activityTrades
-      .map(
-        (
-          trade,
-          index
-        ) => {
+const activity = useMemo(() => {
+  return logicalTradeGroups
+    .flatMap((group, index) => {
+      const summary =
+        summarizeLogicalTradeGroup(group);
 
-          /*
-           * Closed trades use exit time because that is when
-           * the realized P&L enters the daily performance.
-           *
-           * Open trades fall back to entry time so they still
-           * appear in the activity timeline.
-           */
-          const timestamp =
-            parseDateTime(
-              trade.closedAt
-            ) ??
-            parseDateTime(
-              trade.openedAt
-            );
+      const timestamp = summary.isOpen
+        ? parseDateTime(summary.openedAt) ??
+          parseDateTime(group.representativeTrade.openedAt)
+        : parseDateTime(summary.closedAt) ??
+          parseDateTime(group.representativeTrade.closedAt) ??
+          parseDateTime(summary.openedAt) ??
+          parseDateTime(group.representativeTrade.openedAt);
 
-          if (!timestamp) {
-            return null;
-          }
+      if (!timestamp) {
+        return [];
+      }
 
-          return {
-            trade,
-            timestamp,
-            index,
-          };
-        }
-      )
-      .filter(
-        (
-          item
-        ): item is {
-          trade: typeof activityTrades[number];
-          timestamp: Date;
-          index: number;
-        } =>
-          item !== null
-      )
-      .sort(
-        (
-          a,
-          b
-        ) => {
+      return [{
+        groupKey: group.key,
+        trade: group.representativeTrade,
+        timestamp,
+        index,
+        pnl: summary.isOpen ? 0 : summary.pnl,
+        isOpen: summary.isOpen,
+      }];
+    })
+    .sort((a, b) => {
+      const timeDifference =
+        a.timestamp.getTime() - b.timestamp.getTime();
 
-          const timeDifference =
-            a.timestamp.getTime() -
-            b.timestamp.getTime();
+      if (timeDifference !== 0) {
+        return timeDifference;
+      }
 
-          if (
-            timeDifference !== 0
-          ) {
-            return timeDifference;
-          }
-
-          return (
-            a.index -
-            b.index
-          );
-        }
-      );
-
-}, [
-  activityTrades,
-]);
+      return a.index - b.index;
+    });
+}, [logicalTradeGroups]);
 
   const minTime =
     activity.length > 0
@@ -206,17 +183,11 @@ const [
     };
 
 const absolutePnLs =
-  activity.map((item) => {
-    const isOpenTrade =
-      item.trade.isOpen ||
-      item.trade.status === "OPEN";
-
-    return isOpenTrade
+  activity.map((item) =>
+    item.isOpen
       ? 0
-      : Math.abs(
-          Number(item.trade.pnl || 0)
-        );
-  });
+      : Math.abs(item.pnl)
+  );
 
   const maxAbsolutePnL =
     Math.max(
@@ -334,41 +305,37 @@ const handleMouseMove = (
   });
 };
 
-  const handleMarkerEnter = (
-    item: typeof activity[number]
-  ) => {
+const handleMarkerEnter = (
+  item: typeof activity[number]
+) => {
 
-    const isOpenTrade =
-      item.trade.isOpen ||
-      item.trade.status === "OPEN";
+  setHoveredTrade({
+    ticker:
+      item.trade.ticker ||
+      "Unknown",
 
-    const pnl = isOpenTrade
-      ? 0
-      : Number(
-          item.trade.pnl || 0
-        );
+    time:
+      item.timestamp,
 
-    setHoveredTrade({
-      ticker:
-        item.trade.ticker ||
-        "Unknown",
-      time:
-        item.timestamp,
-      side:
-        item.trade.assetType === "Options"
-          ? item.trade.contractKey?.endsWith("_C")
-            ? "CALL"
-            : item.trade.contractKey?.endsWith("_P")
-              ? "PUT"
-              : "OPTION"
-          : item.trade.side,
-      pnl,
-      currency:
-        reportingCurrency,
-      isOpen: isOpenTrade,
-    });
-  };
+    side:
+      item.trade.assetType === "Options"
+        ? item.trade.contractKey?.endsWith("_C")
+          ? "CALL"
+          : item.trade.contractKey?.endsWith("_P")
+            ? "PUT"
+            : "OPTION"
+        : item.trade.side,
 
+    pnl:
+      item.pnl,
+
+    currency:
+      reportingCurrency,
+
+    isOpen:
+      item.isOpen,
+  });
+};
 
 
   return (
@@ -440,7 +407,7 @@ const handleMouseMove = (
             text-slate-500
           "
         >
-          {activityTrades.length} Trades
+          {logicalTradeGroups.length} Trades
         </span>
 
       </div>
@@ -542,15 +509,8 @@ const handleMouseMove = (
             item
           ) => {
 
-const isOpen =
-  item.trade.isOpen ||
-  item.trade.status === "OPEN";
-
-const pnl = isOpen
-  ? 0
-  : Number(
-      item.trade.pnl || 0
-    );
+const isOpen = item.isOpen;
+const pnl = item.pnl;
 
 const left =
   getLeft(

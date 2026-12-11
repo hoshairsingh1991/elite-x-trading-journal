@@ -5,6 +5,11 @@ import {
 } from "./dailyReviewTypes";
 
 import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import {
   getCurrencySymbol,
 } from "@/lib/fx/currencyFormatting";
 
@@ -78,91 +83,58 @@ function formatValue(
 function buildPerformancePoints(
   selectedTrades: DailyReviewPerformanceProps["selectedTrades"]
 ) {
-  const chronologicalTrades =
-    selectedTrades
-      .map(
-        (
-          trade,
-          index
-        ) => {
+  const chronologicalGroups =
+    groupTradesByLogicalOrder(selectedTrades)
+      .flatMap((group, index) => {
+        const summary =
+          summarizeLogicalTradeGroup(group);
 
-          /*
-           * Realized daily P&L is plotted when a trade closes.
-           * Open trades are excluded from the realized curve.
-           */
-          const timestamp =
-            parseDateTime(
-              trade.closedAt
-            );
-
-          if (!timestamp) {
-            return null;
-          }
-
-          return {
-            trade,
-            timestamp,
-            index,
-          };
+        if (summary.isOpen) {
+          return [];
         }
-      )
-      .filter(
-        (
-          value
-        ): value is {
-          trade: DailyReviewPerformanceProps["selectedTrades"][number];
-          timestamp: Date;
-          index: number;
-        } =>
-          value !== null
-      )
-      .sort(
-        (
-          a,
-          b
-        ) => {
 
-          const timeDifference =
-            a.timestamp.getTime() -
-            b.timestamp.getTime();
-
-          if (
-            timeDifference !== 0
-          ) {
-            return timeDifference;
-          }
-
-          return (
-            a.index -
-            b.index
+        const timestamp =
+          parseDateTime(summary.closedAt) ??
+          parseDateTime(
+            group.representativeTrade.closedAt
           );
+
+        if (!timestamp) {
+          return [];
         }
-      );
+
+        return [{
+          summary,
+          timestamp,
+          index,
+        }];
+      })
+      .sort((a, b) => {
+        const timeDifference =
+          a.timestamp.getTime() -
+          b.timestamp.getTime();
+
+        if (timeDifference !== 0) {
+          return timeDifference;
+        }
+
+        return a.index - b.index;
+      });
 
   let cumulativePnL = 0;
 
   const points: PerformancePoint[] =
-    chronologicalTrades.map(
-      (
-        item
-      ) => {
+    chronologicalGroups.map((item) => {
+      const tradePnL = item.summary.pnl;
 
-        const tradePnL =
-          Number(
-            item.trade.pnl || 0
-          );
+      cumulativePnL += tradePnL;
 
-        cumulativePnL +=
-          tradePnL;
-
-        return {
-          time:
-            item.timestamp,
-          cumulativePnL,
-          tradePnL,
-        };
-      }
-    );
+      return {
+        time: item.timestamp,
+        cumulativePnL,
+        tradePnL,
+      };
+    });
 
   return points;
 }

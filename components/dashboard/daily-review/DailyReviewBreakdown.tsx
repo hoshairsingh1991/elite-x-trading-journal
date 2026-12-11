@@ -6,6 +6,11 @@ import {
 
 import { Trade } from "@/types/trade";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 const CURRENCY_INFO = {
   USD: {
     symbol: "$",
@@ -60,6 +65,16 @@ export default function DailyReviewBreakdown({
         trade.status !== "OPEN"
     );
 
+const closedLogicalTrades =
+  groupTradesByLogicalOrder(closedTrades)
+    .map((group) => ({
+      trade: group.representativeTrade,
+      summary: summarizeLogicalTradeGroup(group),
+    }))
+    .filter(
+      ({ summary }) => !summary.isOpen
+    );
+
 const buildRows = (
   key: "ticker" | "account" | "side" | "assetType"
 ) => {
@@ -71,70 +86,61 @@ const buildRows = (
     }
   >();
 
-  closedTrades.forEach((trade) => {
-let label: string;
+  closedLogicalTrades.forEach(({ trade, summary }) => {
+    let label: string;
 
-if (
-  key === "side" &&
-  trade.assetType === "Options"
-) {
-  label =
-    trade.contractKey?.endsWith("_C")
-      ? "CALL"
-      : trade.contractKey?.endsWith("_P")
-        ? "PUT"
-        : "OPTION";
-} else {
-  const rawValue = trade[key];
+    if (
+      key === "side" &&
+      trade.assetType === "Options"
+    ) {
+      label =
+        trade.contractKey?.endsWith("_C")
+          ? "CALL"
+          : trade.contractKey?.endsWith("_P")
+            ? "PUT"
+            : "OPTION";
+    } else {
+      const rawValue = trade[key];
 
-  if (!rawValue) {
-    return;
-  }
+      if (!rawValue) {
+        return;
+      }
 
-  label = String(rawValue);
-}
+      label = String(rawValue);
+    }
 
     const existing = groups.get(label);
 
     if (existing) {
       existing.trades += 1;
-      existing.pnl += Number(trade.pnl || 0);
+      existing.pnl += summary.pnl;
     } else {
       groups.set(label, {
         trades: 1,
-        pnl: Number(trade.pnl || 0),
+        pnl: summary.pnl,
       });
     }
   });
 
   return Array.from(groups.entries())
-    .map(
-      ([
-        label,
-        data,
-      ]) => ({
-        label,
-        trades: `${data.trades} ${
-          data.trades === 1
-            ? "trade"
-            : "trades"
-        }`,
-        value: data.pnl,
-        positive:
-          data.pnl > 0
-            ? true
-            : data.pnl < 0
-              ? false
-              : null,
-      })
-    )
+    .map(([label, data]) => ({
+      label,
+      trades: `${data.trades} ${
+        data.trades === 1
+          ? "trade"
+          : "trades"
+      }`,
+      value: data.pnl,
+      positive:
+        data.pnl > 0
+          ? true
+          : data.pnl < 0
+            ? false
+            : null,
+    }))
     .sort(
-      (
-        a,
-        b
-      ) =>
-        Math.abs(b.value) -
-        Math.abs(a.value)
+      (a, b) =>
+        Math.abs(b.value) - Math.abs(a.value)
     );
 };
 

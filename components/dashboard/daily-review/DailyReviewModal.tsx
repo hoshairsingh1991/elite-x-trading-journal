@@ -727,7 +727,7 @@ ${
 
 <DailyReviewInsights
 selectedTrades={
-  realizedSelectedTrades
+  filteredSelectedTrades
 }
   reportingCurrency={
     reportingCurrency

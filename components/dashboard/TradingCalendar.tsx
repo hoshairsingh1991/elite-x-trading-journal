@@ -13,6 +13,10 @@ import {
 
 import TradingCalendarNotes from "./TradingCalendarNotes";
 
+import {
+  calculateLogicalTradeCount,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 import { Trade } from "@/types/trade";
 
 
@@ -326,7 +330,7 @@ const tradesByDate: Record<
   string,
   {
     pnl: number;
-    trades: number;
+    tradeRecords: Trade[];
   }
 > = {};
 
@@ -347,14 +351,14 @@ trades.forEach((trade) => {
     formatDateKey(tradeDate);
 
   if (!tradesByDate[dateKey]) {
-    tradesByDate[dateKey] = {
-      pnl: 0,
-      trades: 0,
-    };
+tradesByDate[dateKey] = {
+  pnl: 0,
+  tradeRecords: [],
+};
   }
 
-  // Count both open and closed trades.
-  tradesByDate[dateKey].trades += 1;
+// Retain underlying records for logical trade counting.
+tradesByDate[dateKey].tradeRecords.push(trade);
 
   // Only closed trades contribute to realized P&L.
   if (!isOpenTrade) {
@@ -404,7 +408,7 @@ const tradingDays =
 
 // Includes both open and closed trades.
 const totalTrades =
-  trades.length;
+  calculateLogicalTradeCount(trades);
 
   // =====================================================
   // HEATMAP COLORS
@@ -554,7 +558,7 @@ const totalTrades =
             </p>
 
             <p className="mt-1 text-[10px] font-semibold text-slate-300">
-              {dayData.trades} Trades
+              {calculateLogicalTradeCount(dayData.tradeRecords)} Trades
             </p>
           </div>
         ) : (
