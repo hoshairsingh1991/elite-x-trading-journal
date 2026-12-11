@@ -616,5 +616,5 @@ git commit -m "Polish Capital Management UI"
 git commit -m "Polish Capital Management activity cards"
 git commit -m "Complete Capital Management transaction details and view mode"
 git commit -m "Polish Capital Management and Notes UI spacing"
-
+git commit -m "Finalize Capital Management account UI polish"
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------

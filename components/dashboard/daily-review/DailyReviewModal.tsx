@@ -12,6 +12,11 @@ import {
 import { Trade } from "@/types/trade";
 
 import {
+  calculateLogicalTradeCount,
+  groupTradesByLogicalOrder,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import {
   getTradeReviewKey,
   loadTradeReviewKeys,
 } from "@/lib/storage/supabaseTradeReviewStorage";
@@ -129,6 +134,11 @@ const realizedSelectedTrades =
       trade.status !== "OPEN"
   );
 
+  const logicalTradeGroups =
+  groupTradesByLogicalOrder(
+    filteredSelectedTrades
+  );
+
 const selectionContext =
   `${currentYear}-${currentMonth}-${selectedDay}:${selectedAccount}`;
 
@@ -157,6 +167,17 @@ const selectedTrade =
         ) ??
         filteredSelectedTrades[0] ??
         null;
+
+        const selectedLogicalTradeGroup =
+  selectedTrade
+    ? logicalTradeGroups.find(
+        (group) =>
+          group.trades.some(
+            (groupTrade) =>
+              groupTrade.id === selectedTrade.id
+          )
+      ) ?? null
+    : null;
 
 const [
   tradeDrawerCollapsed,
@@ -654,7 +675,9 @@ ${
     realizedSelectedTrades
   }
   totalTradeCount={
-    filteredSelectedTrades.length
+    calculateLogicalTradeCount(
+      filteredSelectedTrades
+    )
   }
   reportingCurrency={
     reportingCurrency
@@ -908,6 +931,9 @@ bottom-[18px]
   trade={
     nativeSelectedTrade ??
     selectedTrade
+  }
+    logicalTradeGroup={
+    selectedLogicalTradeGroup ?? undefined
   }
 
   onClose={() =>

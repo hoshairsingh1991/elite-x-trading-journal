@@ -11,6 +11,12 @@ import {
 } from "lucide-react";
 
 import { Trade } from "@/types/trade";
+
+import {
+  summarizeLogicalTradeGroup,
+  type LogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 import { supabase } from "@/lib/supabase";
 
 import {
@@ -30,6 +36,7 @@ import TradeNotesTab
 
 interface DailyReviewTradeDrawerProps {
   trade: Trade;
+  logicalTradeGroup?: LogicalTradeGroup;
   onClose: () => void;
 
   onReviewStatusChange?: (
@@ -84,7 +91,7 @@ function formatQuantity(
   return new Intl.NumberFormat(
     "en-US",
     {
-      maximumFractionDigits: 0,
+      maximumFractionDigits: 8,
     }
   ).format(
     Math.abs(value)
@@ -292,6 +299,7 @@ function PreviewRow({
 
 export default function DailyReviewTradeDrawer({
   trade,
+  logicalTradeGroup,
   onClose,
   onReviewStatusChange,
   onNotesChanged,
@@ -301,10 +309,43 @@ export default function DailyReviewTradeDrawer({
   canGoNext,
 }: DailyReviewTradeDrawerProps) {
 
+const logicalTradeSummary =
+  logicalTradeGroup
+    ? summarizeLogicalTradeGroup(logicalTradeGroup)
+    : null;
+
+const displayQuantity =
+  logicalTradeSummary?.quantity ??
+  trade.quantity;
+
+const displayEntryPrice =
+  logicalTradeSummary?.entryPrice ??
+  trade.entryPrice;
+
+const displayExitPrice =
+  logicalTradeSummary
+    ? logicalTradeSummary.exitPrice
+    : trade.exitPrice;
+
+const displayOpenedAt =
+  logicalTradeSummary?.openedAt ??
+  trade.openedAt;
+
+const displayClosedAt =
+  logicalTradeSummary
+    ? logicalTradeSummary.closedAt
+    : trade.closedAt;
+
+const displayStatus =
+  (
+    logicalTradeSummary?.isOpen ??
+    (trade.isOpen || trade.status === "OPEN")
+  )
+    ? "OPEN"
+    : logicalTradeSummary?.status ?? trade.status;
+
 const currencySymbol =
-  getCurrencySymbol(
-    trade.currency
-  );
+  getCurrencySymbol(trade.currency);
 
 const [activeTab, setActiveTab] =
   useState<
@@ -458,44 +499,48 @@ const previewQuantityUnit =
       ] ?? "Unit";
 
 const isOpenTrade =
-  trade.isOpen ||
-  trade.status === "OPEN";
+  logicalTradeSummary?.isOpen ??
+  (trade.isOpen || trade.status === "OPEN");
 
 const pnl =
   Number(
-    trade.pnl || 0
+    logicalTradeSummary?.pnl ??
+    trade.pnl ??
+    0
   );
 
 const calculatedPnlPercent =
   !isOpenTrade &&
-  trade.entryPrice != null &&
-  trade.exitPrice != null &&
-  Number(trade.entryPrice) !== 0
+  displayEntryPrice != null &&
+  displayExitPrice != null &&
+  Number(displayEntryPrice) !== 0
     ? trade.side === "SHORT"
       ? (
           (
-            Number(trade.entryPrice) -
-            Number(trade.exitPrice)
+            Number(displayEntryPrice) -
+            Number(displayExitPrice)
           ) /
-          Number(trade.entryPrice)
+          Number(displayEntryPrice)
         ) * 100
       : (
           (
-            Number(trade.exitPrice) -
-            Number(trade.entryPrice)
+            Number(displayExitPrice) -
+            Number(displayEntryPrice)
           ) /
-          Number(trade.entryPrice)
+          Number(displayEntryPrice)
         ) * 100
     : null;
 
 const pnlPercent =
-  !isOpenTrade &&
-  trade.pnlPercent != null &&
-  Number.isFinite(
-    Number(trade.pnlPercent)
-  )
-    ? Number(trade.pnlPercent)
-    : calculatedPnlPercent;
+  !isOpenTrade && logicalTradeSummary
+    ? calculatedPnlPercent
+    : !isOpenTrade &&
+      trade.pnlPercent != null &&
+      Number.isFinite(
+        Number(trade.pnlPercent)
+      )
+      ? Number(trade.pnlPercent)
+      : calculatedPnlPercent;
 
 // =================================================
 // ALLOCATED TRADE COMMISSIONS
@@ -505,23 +550,19 @@ const pnlPercent =
 // Never sum original execution fees here.
 
 const entryCommission =
-  Number(trade.entryFees ?? 0);
+  Number(
+    logicalTradeSummary?.entryFees ??
+    trade.entryFees ??
+    0
+  );
 
 const exitCommission =
-  Number(trade.exitFees ?? 0);
+  Number(
+    logicalTradeSummary?.exitFees ??
+    trade.exitFees ??
+    0
+  );
 
-// LONG:  BUY = entry, SELL = exit
-// SHORT: SELL = entry, BUY = exit
-
-const buyCommission =
-  trade.side === "LONG"
-    ? entryCommission
-    : exitCommission;
-
-const sellCommission =
-  trade.side === "LONG"
-    ? exitCommission
-    : entryCommission;
 
 const totalCommission =
   entryCommission + exitCommission;
@@ -1050,17 +1091,15 @@ className="
                     text-[12px]
                     font-semibold
                     ${
-                      trade.status ===
-                      "WIN"
+                      displayStatus === "WIN"
                         ? "bg-emerald-500/15 text-emerald-400"
-                        : trade.status ===
-                            "LOSS"
+                       : displayStatus === "LOSS"
                           ? "bg-red-500/15 text-red-400"
                           : "bg-white/[0.04] text-slate-300"
                     }
                   `}
                 >
-                  {trade.status}
+                  {displayStatus}
                 </span>
 
 <span
@@ -1192,10 +1231,10 @@ className="
                   </div>
 
                   <div className="mt-2 text-[16px] font-semibold text-white">
-                    {formatDuration(
-                      trade.openedAt,
-                      trade.closedAt
-                    )}
+{formatDuration(
+  displayOpenedAt,
+  displayClosedAt
+)}
                   </div>
 
                 </div>
@@ -1236,15 +1275,9 @@ className="
                   <PreviewRow
                     label="Entry Value"
                     value={`${currencySymbol}${(
-                      Number(
-                        trade.entryPrice || 0
-                      ) *
-                      Math.abs(
-                        Number(
-                          trade.quantity || 0
-                        )
-                      ) *
-                      (assetType === "OPTIONS" ? 100 : 1)
+Number(displayEntryPrice || 0) *
+Math.abs(Number(displayQuantity || 0)) *
+(assetType === "OPTIONS" ? 100 : 1)
                     ).toFixed(2)}`}
                     valueClassName="translate-x-[-10px]"
                   />
@@ -1253,15 +1286,11 @@ className="
                     <PreviewRow
                       label="Exit Value"
                       value={
-                        trade.exitPrice != null
+                        displayExitPrice != null
                           ? `${currencySymbol}${(
-                              Number(trade.exitPrice) *
-                              Math.abs(
-                                Number(
-                                  trade.quantity || 0
-                                )
-                              ) *
-                              (assetType === "OPTIONS" ? 100 : 1)
+Number(displayExitPrice ?? 0) *
+Math.abs(Number(displayQuantity || 0)) *
+(assetType === "OPTIONS" ? 100 : 1)
                             ).toFixed(2)}`
                           : "—"
                       }
@@ -1398,55 +1427,44 @@ className="
                   Position Impact
                 </div>
 
-                {isOpenTrade ? (
-                  <>
-                    <div className="translate-y-[2px]">
+{isOpenTrade ? (
+  <>
+    <div className="translate-y-[2px]">
+      <div className="text-[18px] font-medium text-white">
+        {formatQuantity(displayQuantity)}{" "}
+        {previewQuantityUnit}
+        {!previewUsesTickerUnit &&
+        Math.abs(Number(displayQuantity || 0)) !== 1
+          ? "s"
+          : ""}{" "}
+        Open
+      </div>
 
-                      <div className="text-[18px] font-medium text-white">
-{formatQuantity(
-  trade.quantity
-)}{" "}
-{previewQuantityUnit}
-{!previewUsesTickerUnit &&
-Math.abs(
-  Number(
-    trade.quantity ||
-    0
-  )
-) !== 1
-  ? "s"
-  : ""}{" "}
-Open
-                      </div>
+      <div className="mt-2 text-[13px] text-slate-400">
+        {currencySymbol}
+        {formatNumber(displayEntryPrice)}
+      </div>
 
-<div className="mt-2 text-[13px] text-slate-400">
-  {currencySymbol}
-  {formatNumber(
-    trade.entryPrice
-  )}
-</div>
-
-                      <div className="mt-2 text-[12px] text-slate-500">
-                        Position remains open
-                      </div>
-
-                    </div>
-                  </>
-                ) : (
+      <div className="mt-2 text-[12px] text-slate-500">
+        Position remains open
+      </div>
+    </div>
+  </>
+) : (
                   <>
                     <div className="translate-y-[1px]">
 
                       <div className="text-[18px] font-medium text-white">
 {formatQuantity(
-  trade.quantity
+  displayQuantity
 )}{" "}
 {previewQuantityUnit}
 {!previewUsesTickerUnit &&
 Math.abs(
-  Number(
-    trade.quantity ||
-    0
-  )
+Number(
+  displayQuantity ||
+  0
+)
 ) !== 1
   ? "s"
   : ""}{" "}
@@ -1456,13 +1474,12 @@ Closed
 <div className="mt-2 text-[13px] text-slate-400">
   {currencySymbol}
   {formatNumber(
-    trade.entryPrice
+    displayEntryPrice
   )}{" "}
   →{" "}
-  {trade.exitPrice !=
-  null
+  {displayExitPrice != null
     ? `${currencySymbol}${formatNumber(
-        trade.exitPrice
+        displayExitPrice
       )}`
     : "—"}
 </div>
@@ -1517,8 +1534,8 @@ Closed
 
                 {/* VERTICAL LINE */}
 
-                {trade.openedAt &&
-                  trade.closedAt && (
+                {displayOpenedAt &&
+  displayClosedAt && (
                     <div className="absolute left-[13px] top-[14px] bottom-[50px] w-px bg-white/[0.10]" />
                   )}
 
@@ -1545,32 +1562,32 @@ Closed
 
                     <div className="mt-2 text-[14px] font-medium text-white">
 {formatQuantity(
-  trade.quantity
+  displayQuantity
 )}{" "}
 {previewQuantityUnit}
 {!previewUsesTickerUnit &&
 Math.abs(
-  Number(
-    trade.quantity ||
-    0
-  )
+Number(
+  displayQuantity ||
+  0
+)
 ) !== 1
   ? "s"
   : ""}{" "}
 {" "}@ {currencySymbol}{formatNumber(
-  trade.entryPrice
+  displayEntryPrice
 )}
                     </div>
 
 <div className="mt-1 text-[13px] text-slate-400">
-  {formatDate(trade.openedAt) ||
+  {formatDate(displayOpenedAt) ||
     trade.date ||
     "—"}
-  {trade.openedAt
-    ? ` • ${formatTime(
-        trade.openedAt
-      )}`
-    : ""}
+{displayOpenedAt
+  ? ` • ${formatTime(
+      displayOpenedAt
+    )}`
+  : ""}
 </div>
 
                   </div>
@@ -1579,134 +1596,105 @@ Math.abs(
 
                   <div className="shrink-0 pl-3 text-right">
 
-                    <div className="text-[14px] font-medium text-white">
-                      {currencySymbol}
-                      {(
-                        Number(
-                          trade.entryPrice ||
-                          0
-                        ) *
-                        Math.abs(
-                          Number(
-                            trade.quantity ||
-                            0
-                          )
-                        )
-                      ).toFixed(2)}
-                    </div>
+<div className="text-[14px] font-medium text-white">
+  {currencySymbol}
+  {(
+    Number(displayEntryPrice || 0) *
+    Math.abs(Number(displayQuantity || 0)) *
+    (assetType === "OPTIONS" ? 100 : 1)
+  ).toFixed(2)}
+</div>
 
                    <div
   className={`mt-2 text-[12px] ${
-    buyCommission < 0
+    entryCommission < 0
       ? "text-emerald-400"
       : "text-slate-400"
   }`}
 >
   Fee:{" "}
   {currencySymbol}
-  {buyCommission.toFixed(2)}
+  {entryCommission.toFixed(2)}
 </div>
 
                   </div>
 
                 </div>
 
-                {/* EXIT */}
+{/* EXIT */}
 
-                {trade.closedAt && (
-                  <div className="relative mt-5 flex min-h-[68px] translate-y-[-10px]">
+{displayClosedAt && (
+  <div className="relative mt-5 flex min-h-[68px] translate-y-[-10px]">
 
-                    {/* MARKER */}
+    {/* MARKER */}
 
-                    <div className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-red-500 text-[12px] font-semibold text-white">
-                      X
-                    </div>
+    <div className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-red-500 text-[12px] font-semibold text-white">
+      X
+    </div>
 
-                    {/* DETAILS */}
+    {/* DETAILS */}
 
-                    <div className="ml-3 min-w-0 flex-1 translate-y-[-6px] translate-x-[10px]">
+    <div className="ml-3 min-w-0 flex-1 translate-y-[-6px] translate-x-[10px]">
 
-                      <div className="text-[14px] font-semibold text-red-400">
-                        {trade.side ===
-                        "LONG"
-                          ? "SELL (Exit)"
-                          : "BUY (Exit)"}
-                      </div>
+      <div className="text-[14px] font-semibold text-red-400">
+        {trade.side === "LONG"
+          ? "SELL (Exit)"
+          : "BUY (Exit)"}
+      </div>
 
-                      <div className="mt-2 text-[14px] font-medium text-white">
-{formatQuantity(
-  trade.quantity
-)}{" "}
-{previewQuantityUnit}
-{!previewUsesTickerUnit &&
-Math.abs(
-  Number(
-    trade.quantity ||
-    0
-  )
-) !== 1
-  ? "s"
-  : ""}{" "}
-{trade.exitPrice !=
-null
-  ? ` @ ${currencySymbol}${formatNumber(
-      trade.exitPrice
-    )}`
-  : ""}
-                      </div>
+      <div className="mt-2 text-[14px] font-medium text-white">
+        {formatQuantity(displayQuantity)}{" "}
+        {previewQuantityUnit}
+        {!previewUsesTickerUnit &&
+        Math.abs(Number(displayQuantity || 0)) !== 1
+          ? "s"
+          : ""}{" "}
+        {displayExitPrice != null
+          ? ` @ ${currencySymbol}${formatNumber(displayExitPrice)}`
+          : ""}
+      </div>
 
-<div className="mt-1 text-[13px] text-slate-400">
-  {formatDate(trade.closedAt) ||
-    trade.date ||
-    "—"}
-  {trade.closedAt
-    ? ` • ${formatTime(
-        trade.closedAt
-      )}`
-    : ""}
+      <div className="mt-1 text-[13px] text-slate-400">
+        {formatDate(displayClosedAt) ||
+          trade.date ||
+          "—"}
+        {displayClosedAt
+          ? ` • ${formatTime(displayClosedAt)}`
+          : ""}
+      </div>
+
+    </div>
+
+    {/* RIGHT — VALUE */}
+
+    <div className="shrink-0 pl-3 text-right">
+
+<div className="text-[14px] font-medium text-white">
+  {displayExitPrice != null
+    ? `${currencySymbol}${(
+        Number(displayExitPrice) *
+        Math.abs(Number(displayQuantity || 0)) *
+        (assetType === "OPTIONS" ? 100 : 1)
+      ).toFixed(2)}`
+    : "—"}
 </div>
 
-                    </div>
+      <div
+        className={`mt-2 text-[12px] ${
+          exitCommission < 0
+            ? "text-emerald-400"
+            : "text-slate-400"
+        }`}
+      >
+        Fee:{" "}
+        {currencySymbol}
+        {exitCommission.toFixed(2)}
+      </div>
 
-                    {/* RIGHT — VALUE */}
+    </div>
 
-                    <div className="shrink-0 pl-3 text-right">
-
-                      <div className="text-[14px] font-medium text-white">
-                        {trade.exitPrice !=
-                        null
-                          ? `${currencySymbol}${(
-                              Number(
-                                trade.exitPrice
-                              ) *
-                              Math.abs(
-                                Number(
-                                  trade.quantity ||
-                                  0
-                                )
-                              )
-                            ).toFixed(
-                              2
-                            )}`
-                          : "—"}
-                      </div>
-
-                  <div
-  className={`mt-2 text-[12px] ${
-    sellCommission < 0
-      ? "text-emerald-400"
-      : "text-slate-400"
-  }`}
->
-  Fee:{" "}
-  {currencySymbol}
-  {sellCommission.toFixed(2)}
-</div>
-
-                    </div>
-
-                  </div>
-                )}
+  </div>
+)}
 
               </div>
 

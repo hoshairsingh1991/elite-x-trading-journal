@@ -17,6 +17,11 @@ import {
   getTradeReviewKey,
 } from "@/lib/storage/supabaseTradeReviewStorage";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 import AssetIcon from "@/components/common/AssetIcon";
 
 interface DailyReviewTradeTableProps {
@@ -244,6 +249,11 @@ export default function DailyReviewTradeTable({
     };
 
   }, []);
+
+  const logicalTradeGroups =
+  groupTradesByLogicalOrder(
+    selectedTrades
+  );
 
   const handleTradeClick = (
     trade: Trade
@@ -644,79 +654,77 @@ translate-x-1
           {/* TABLE BODY */}
           {/* ================================================= */}
 
-          <tbody>
+<tbody>
 
-            {selectedTrades.map(
-              (
-                trade,
-                index
-              ) => {
+  {logicalTradeGroups.map(
+    (group, index) => {
 
-               const isOpenTrade =
-  trade.isOpen ||
-  trade.status === "OPEN";
+      const groupTrades =
+        group.trades;
 
-const pnl =
-  Number(
-    trade.pnl || 0
-  );
+      const trade =
+        group.representativeTrade;
 
+      const summary =
+        summarizeLogicalTradeGroup(group);
 
-                const canEdit =
-                  trade.contractKey?.startsWith(
-                    "MANUAL-"
-                  ) &&
-                  !(
-                    trade.status ===
-                      "OPEN" &&
-                    allTrades.some(
-                      (
-                        otherTrade
-                      ) =>
-                        otherTrade.id !==
-                          trade.id &&
-                        otherTrade.contractKey ===
-                          trade.contractKey &&
-                        otherTrade.status !==
-                          "OPEN"
-                    )
-                  );
+      const isOpenTrade =
+        summary.isOpen;
 
-const entryExecutionId =
-  trade.executions?.[0]?.id;
+      const pnl =
+        summary.pnl;
 
-const exitExecutionId =
-  trade.executions?.[1]?.id;
+      const canEdit =
+        trade.contractKey?.startsWith(
+          "MANUAL-"
+        ) &&
+        !(
+          trade.status === "OPEN" &&
+          allTrades.some(
+            (otherTrade) =>
+              otherTrade.id !== trade.id &&
+              otherTrade.contractKey === trade.contractKey &&
+              otherTrade.status !== "OPEN"
+          )
+        );
 
-const reviewKey =
-  entryExecutionId &&
-  exitExecutionId
-    ? getTradeReviewKey(
-        entryExecutionId,
-        exitExecutionId
-      )
-    : null;
+      const isReviewed =
+        groupTrades.some((groupTrade) => {
 
-const isReviewed =
-  reviewKey
-    ? reviewedTradeKeys.has(
-        reviewKey
-      )
-    : false;
+          const entryExecutionId =
+            groupTrade.executions?.[0]?.id;
 
-// TEMPORARY VISUAL PREVIEW — replace with real note status later.
-const hasNotes = tradeNoteIds.has(trade.id);
+          const exitExecutionId =
+            groupTrade.executions?.[1]?.id;
 
-const isSelected =
-  selectedTradeId ===
-  trade.id;
+          const reviewKey =
+            entryExecutionId && exitExecutionId
+              ? getTradeReviewKey(
+                  entryExecutionId,
+                  exitExecutionId
+                )
+              : null;
 
-                return (
+          return reviewKey
+            ? reviewedTradeKeys.has(reviewKey)
+            : false;
+        });
+
+      const hasNotes =
+        groupTrades.some(
+          (groupTrade) =>
+            tradeNoteIds.has(groupTrade.id)
+        );
+
+      const isSelected =
+        groupTrades.some(
+          (groupTrade) =>
+            selectedTradeId === groupTrade.id
+        );
+
+      return (
 <tr
-  key={
-    trade.id ||
-    index
-  }
+  key={group.key}
   onClick={() =>
     handleTradeClick(
       trade
@@ -774,9 +782,9 @@ ${
                         text-slate-300
                       "
                     >
-                      {formatTime(
-                        trade.openedAt
-                      )}
+{formatTime(
+  summary.openedAt ?? trade.openedAt
+)}
                     </td>
 
                     {/* TIME OUT */}
@@ -792,9 +800,9 @@ ${
                         text-slate-300
                       "
                     >
-                      {formatTime(
-                        trade.closedAt
-                      )}
+                     {formatTime(
+  summary.closedAt ?? trade.closedAt
+)}
                     </td>
 
 {/* SYMBOL */}
@@ -904,9 +912,9 @@ className="
   text-slate-300
 "
                     >
-                      {formatQuantity(
-                        trade.quantity
-                      )}
+{formatQuantity(
+  summary.quantity
+)}
                     </td>
 
                     {/* ENTRY */}
@@ -922,7 +930,7 @@ className="
                       "
                     >
 {formatPrice(
-  trade.entryPrice,
+  summary.entryPrice,
   trade.currency
 )}
                     </td>
@@ -939,8 +947,8 @@ className="
     text-slate-300
   "
 >
-  {trade.exitPrice === 0 &&
-  trade.status === "LOSS" ? (
+{summary.exitPrice === 0 &&
+  summary.status === "LOSS" ? (
 <span
   className="
     relative
@@ -956,8 +964,8 @@ className="
   Expired
 </span>
   ) : (
-    formatPrice(
-  trade.exitPrice,
+formatPrice(
+  summary.exitPrice,
   trade.currency
 )
   )}
@@ -1006,19 +1014,19 @@ className="
     text-[11px]
     font-medium
     ${
-      Number(trade.fees || 0) < 0
+      summary.fees < 0
         ? "text-emerald-400"
         : "text-slate-400"
     }
   `}
 >
-  {Number(trade.fees || 0) < 0
+  {summary.fees < 0
     ? `-${formatCurrency(
-        Math.abs(Number(trade.fees || 0)),
+        Math.abs(summary.fees),
         reportingCurrency
       )}`
     : formatCurrency(
-        Number(trade.fees || 0),
+        summary.fees,
         reportingCurrency
       )}
 </td>
@@ -1054,40 +1062,37 @@ className="
                       "
                     >
                       {formatDuration(
-                        trade.openedAt,
-                        trade.closedAt
-                      )}
+  summary.openedAt,
+  summary.closedAt
+)}
                     </td>
 
-                    {/* STATUS */}
+{/* STATUS */}
 
-                    <td
-                      className="
-                        px-1
-                        text-center
-                      "
-                    >
-<span
-  className={`
-    text-[11px]
-    font-bold
-    ${
-      trade.status ===
-      "OPEN"
-        ? "text-yellow-400"
-        : trade.status ===
-            "WIN"
-          ? "text-emerald-400"
-          : trade.status ===
-              "LOSS"
-            ? "text-red-400"
-            : "text-slate-400"
-    }
-  `}
+<td
+  className="
+    px-1
+    text-center
+  "
 >
-  {trade.status}
-</span>
-                    </td>
+  <span
+    className={`
+      text-[11px]
+      font-bold
+      ${
+        summary.status === "OPEN"
+          ? "text-yellow-400"
+          : summary.status === "WIN"
+            ? "text-emerald-400"
+            : summary.status === "LOSS"
+              ? "text-red-400"
+              : "text-slate-400"
+      }
+    `}
+  >
+    {summary.status}
+  </span>
+</td>
 
 {/* REVIEWED */}
 

@@ -39,6 +39,9 @@ replaceBrokerExecutionsAtomically(
         broker_execution_id:
           execution.brokerExecutionId,
 
+        broker_order_id:
+          execution.brokerOrderId,
+
         date:
           execution.date,
 

@@ -342,12 +342,17 @@ const fees =
                       id:
 `${row.ClientAccountID || "IBKR"}-${rawExecutionTimestamp}-${ticker}-${contractKey}-${action}-${quantity}-${executionPrice}-${executionValue}`,
 
-                      brokerExecutionId:
-                        row.ExecID ||
-                        undefined,
+// IBKR individual execution identifier (ExecID).
+brokerExecutionId:
+  row.ExecID ||
+  undefined,
 
-                      date:
-                        formattedDate,
+// IBKR order identifier (OrderID).
+brokerOrderId:
+  String(row.OrderID ?? "").trim() || undefined,
+
+date:
+  formattedDate,
 
                       executionTimestamp,
 

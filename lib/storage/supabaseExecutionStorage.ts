@@ -135,8 +135,11 @@ const data = allData;
         id:
           execution.id,
 
-          brokerExecutionId:
+brokerExecutionId:
   execution.broker_execution_id,
+
+brokerOrderId:
+  execution.broker_order_id ?? undefined,
 
 date:
   execution.date,
@@ -237,8 +240,11 @@ saveExecutionsToSupabase(
         id:
           execution.id,
 
-          broker_execution_id:
+broker_execution_id:
   execution.brokerExecutionId,
+
+broker_order_id:
+  execution.brokerOrderId ?? null,
 
 date:
   execution.date,

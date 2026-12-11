@@ -48,7 +48,12 @@ export interface NormalizedExecution {
 
   executionTimestamp: string;
 
+  // IBKR individual execution identifier (ExecID).
   brokerExecutionId?: string;
+
+  // IBKR order identifier (OrderID).
+  // Multiple executions can belong to the same order.
+  brokerOrderId?: string;
 
   ticker: string;
 
