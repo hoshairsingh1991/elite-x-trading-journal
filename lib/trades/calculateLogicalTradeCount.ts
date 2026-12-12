@@ -203,6 +203,59 @@ export function groupTradesByLogicalOrder(
   }));
 }
 
+
+/**
+ * Groups FIFO allocation records into logical trades
+ * while keeping different contracts under the same
+ * broker order separate.
+ *
+ * Grouping:
+ * 1. Account
+ * 2. Open / closed role
+ * 3. Broker order identity
+ * 4. Normalized contract key
+ *
+ * Missing contract keys retain individual trade identity.
+ */
+export function groupTradesByLogicalContract(
+  trades: readonly Trade[]
+): LogicalTradeGroup[] {
+  return groupTradesByLogicalOrder(trades).flatMap(
+    (orderGroup) => {
+      const contractGroups =
+        new Map<string, Trade[]>();
+
+      for (const trade of orderGroup.trades) {
+        const contractKey =
+          trade.contractKey?.trim().toUpperCase();
+
+        const contractIdentity = contractKey
+          ? `contract:${contractKey}`
+          : `trade:${trade.id}`;
+
+        const existing =
+          contractGroups.get(contractIdentity) ?? [];
+
+        existing.push(trade);
+
+        contractGroups.set(
+          contractIdentity,
+          existing
+        );
+      }
+
+      return Array.from(
+        contractGroups.entries()
+      ).map(([contractIdentity, groupedTrades]) => ({
+        key: `${orderGroup.key}:${contractIdentity}`,
+        trades: groupedTrades,
+        representativeTrade: groupedTrades[0],
+      }));
+    }
+  );
+}
+
+
 /**
  * Produces display values for a logical trade group.
  *

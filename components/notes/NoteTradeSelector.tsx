@@ -15,6 +15,11 @@ import {
 import { Trade } from "@/types/trade";
 import { NoteTradeLink } from "@/types/note";
 
+import {
+  groupTradesByLogicalContract,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 type Props = {
   trades: Trade[];
 
@@ -86,6 +91,20 @@ function setIsOpen(
   // ATTACHED TRADE IDS
   // =====================================================
 
+  const logicalTrades = useMemo(() => {
+
+    return groupTradesByLogicalContract(
+      trades
+    ).map((group) => ({
+      group,
+      trade: group.representativeTrade,
+      summary: summarizeLogicalTradeGroup(group),
+    }));
+
+  }, [
+    trades,
+  ]);
+
   const attachedTradeIds =
     useMemo(() => {
 
@@ -154,77 +173,79 @@ function setIsOpen(
   // NEWEST → OLDEST
   // =====================================================
 
-  const filteredTrades =
-    useMemo(() => {
+  const filteredLogicalTrades = useMemo(() => {
 
-      const query =
-        search
-          .trim()
-          .toLowerCase();
+    const query =
+      search
+        .trim()
+        .toLowerCase();
 
-      return [...trades]
-        .filter(
-          (trade) => {
+    return [...logicalTrades]
+      .filter(({ group }) => {
 
-            if (!query) {
-              return true;
-            }
+        if (!query) {
+          return true;
+        }
 
-            return (
-              trade.ticker
-                ?.toLowerCase()
-                .includes(query) ||
+        return group.trades.some((trade) => {
 
-              trade.contract
-                ?.toLowerCase()
-                .includes(query) ||
+          return (
+            trade.ticker
+              ?.toLowerCase()
+              .includes(query) ||
 
-              trade.account
-                ?.toLowerCase()
-                .includes(query)
-            );
-          }
-        )
-        .sort(
-          (a, b) => {
+            trade.contract
+              ?.toLowerCase()
+              .includes(query) ||
 
-            const dateA =
-              new Date(
-                a.closedAt ||
-                a.openedAt ||
-                a.date
-              ).getTime();
+            trade.account
+              ?.toLowerCase()
+              .includes(query)
+          );
 
-            const dateB =
-              new Date(
-                b.closedAt ||
-                b.openedAt ||
-                b.date
-              ).getTime();
+        });
 
-            return dateB - dateA;
-          }
-        );
+      })
+      .sort((a, b) => {
 
-    }, [
-      trades,
-      search,
-    ]);
+        const dateA =
+          new Date(
+            a.summary.closedAt ||
+            a.summary.openedAt ||
+            a.trade.date
+          ).getTime();
+
+        const dateB =
+          new Date(
+            b.summary.closedAt ||
+            b.summary.openedAt ||
+            b.trade.date
+          ).getTime();
+
+        return dateB - dateA;
+
+      });
+
+  }, [
+    logicalTrades,
+    search,
+  ]);
 
   // =====================================================
   // ADD TRADE
   // =====================================================
 
 function handleSelectTrade(
-  tradeId: string
+  tradeId: string,
+  groupedTrades: readonly Trade[]
 ) {
 
-  if (
-    attachedTradeIds.has(
-      tradeId
-    )
-  ) {
+  const isAlreadyAttached =
+    groupedTrades.some((trade) =>
+      attachedTradeIds.has(trade.id)
+    );
 
+  if (isAlreadyAttached) {
     return;
   }
 
@@ -234,7 +255,6 @@ function handleSelectTrade(
 
   setSearch("");
 
-  // Close picker after selecting a trade.
   setIsOpen(false);
 }
 
@@ -688,109 +708,105 @@ function formatTime(
 
 <div className="max-h-[335px] overflow-y-auto px-2 py-2">
 
-  {filteredTrades.length > 0 ? (
+{filteredLogicalTrades.length > 0 ? (
 
-    <div className="mt-[8px] flex flex-col gap-2">
+  <div className="mt-[8px] flex flex-col gap-2">
 
-      {filteredTrades.map(
-        (trade) => {
+    {filteredLogicalTrades.map(
+      ({ group, trade, summary }) => {
 
-          const isAttached =
-            attachedTradeIds.has(
-              trade.id
-            );
+        const isAttached =
+          group.trades.some((item) =>
+            attachedTradeIds.has(item.id)
+          );
 
-          return (
+        return (
 
-            <button
-              key={
-                trade.id
-              }
-              type="button"
-              disabled={
-                isAttached
-              }
-              onClick={() =>
-                handleSelectTrade(
-                  trade.id
-                )
-              }
-              className={`relative left-[4px] w-[calc(100%-8px)] ${
-  trade.id === filteredTrades[0]?.id
-    ? "mt-2"
-    : ""
-} rounded-[8px] border border-white/[0.06] bg-[#0b1220] px-3 py-2.5 text-left transition-all ${
-                isAttached
-                  ? "cursor-not-allowed opacity-40"
-                  : "hover:border-white/[0.12] hover:bg-[#0b1730]"
-              }`}
-            >
+          <button
+            key={group.key}
+            type="button"
+            disabled={isAttached}
+            onClick={() =>
+              handleSelectTrade(
+                trade.id,
+                group.trades
+              )
+            }
+            className={`relative left-[4px] w-[calc(100%-8px)] ${
+              group.key === filteredLogicalTrades[0]?.group.key
+                ? "mt-2"
+                : ""
+            } rounded-[8px] border border-white/[0.06] bg-[#0b1220] px-3 py-2.5 text-left transition-all ${
+              isAttached
+                ? "cursor-not-allowed opacity-40"
+                : "hover:border-white/[0.12] hover:bg-[#0b1730]"
+            }`}
+          >
 
-<div className="flex min-h-[46px] items-center justify-between py-[3px]">
+            <div className="flex min-h-[46px] items-center justify-between py-[3px]">
 
-  <div className="relative left-[10px]">
+              <div className="relative left-[10px]">
 
-    <p className="text-sm font-semibold text-white">
-      {trade.ticker}
-    </p>
+                <p className="text-sm font-semibold text-white">
+                  {trade.ticker}
+                </p>
 
-    <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-500">
 
-      {getDisplaySide(
-        trade
-      )}
+                  {getDisplaySide(trade)}
 
-      {" · "}
+                  {" · "}
 
-      {trade.quantity}
+                  {summary.quantity}
 
-      {" · "}
+                  {" · "}
 
-      {formatDate(
-        trade.date
-      )}
+                  {formatDate(
+                    summary.closedAt ||
+                    summary.openedAt ||
+                    trade.date
+                  )}
 
+                </p>
+
+              </div>
+
+              <span
+                className={`relative left-[-10px] text-xs font-semibold ${
+                  summary.pnl > 0
+                    ? "text-emerald-400"
+                    : summary.pnl < 0
+                      ? "text-red-400"
+                      : "text-slate-500"
+                }`}
+              >
+                {isAttached
+                  ? "Added"
+                  : formatPnL(summary.pnl)}
+              </span>
+
+            </div>
+
+          </button>
+
+        );
+
+      }
+    )}
+
+  </div>
+
+) : (
+
+  <div className="px-4 py-8 text-center">
+
+    <p className="text-sm text-slate-500">
+      No matching trades
     </p>
 
   </div>
 
-<span
-  className={`relative left-[-10px] text-xs font-semibold ${
-    trade.pnl > 0
-      ? "text-emerald-400"
-      : trade.pnl < 0
-        ? "text-red-400"
-        : "text-slate-500"
-  }`}
->
-    {isAttached
-      ? "Added"
-      : formatPnL(
-          trade.pnl
-        )}
-  </span>
-
-</div>
-
-            </button>
-
-          );
-        }
-      )}
-
-    </div>
-
-  ) : (
-
-    <div className="px-4 py-8 text-center">
-
-      <p className="text-sm text-slate-500">
-        No matching trades
-      </p>
-
-    </div>
-
-  )}
+)}
 
 </div>
 

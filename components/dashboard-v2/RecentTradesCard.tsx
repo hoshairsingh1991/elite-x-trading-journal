@@ -6,6 +6,11 @@ import {
 
 import AssetIcon from "@/components/common/AssetIcon";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 interface RecentTradesCardProps {
   trades: Trade[];
 }
@@ -39,6 +44,18 @@ export default function RecentTradesCard({
       month - 1,
       day
     );
+  }
+
+  function getActivityTimestamp(
+    dateString: string
+  ): number {
+    const timestamp = dateString.includes("T")
+      ? new Date(dateString).getTime()
+      : parseLocalDate(dateString).getTime();
+
+    return Number.isFinite(timestamp)
+      ? timestamp
+      : 0;
   }
 
   // =================================================
@@ -75,21 +92,69 @@ export default function RecentTradesCard({
   }
 
   // =================================================
-  // RECENT TRADES
+  // RECENT LOGICAL TRADES
   // =================================================
 
-  const recentTrades = trades
-    .filter(
-      (trade) => !trade.isOpen
-    )
+  const recentTrades = groupTradesByLogicalOrder(
+    trades.filter((trade) => !trade.isOpen)
+  )
+    .flatMap((orderGroup) => {
+      // Keep different instruments separate, even when
+      // they share the same broker order ID.
+      const instrumentGroups = new Map<string, Trade[]>();
+
+      for (const trade of orderGroup.trades) {
+        const contractKey = trade.contractKey
+          ?.trim()
+          .toUpperCase();
+
+        const instrumentKey = contractKey
+          ? `contract:${contractKey}`
+          : `trade:${trade.id}`;
+
+        const existing =
+          instrumentGroups.get(instrumentKey) ?? [];
+
+        existing.push(trade);
+
+        instrumentGroups.set(
+          instrumentKey,
+          existing
+        );
+      }
+
+      return Array.from(
+        instrumentGroups.entries()
+      ).map(([instrumentKey, groupedTrades]) => {
+        const group = {
+          key: `${orderGroup.key}:${instrumentKey}`,
+          trades: groupedTrades,
+          representativeTrade: groupedTrades[0],
+        };
+
+        const summary =
+          summarizeLogicalTradeGroup(group);
+
+        const trade = group.representativeTrade;
+
+        const activityDate =
+          summary.closedAt ??
+          trade.closedAt ??
+          trade.date;
+
+        return {
+          group,
+          trade,
+          summary,
+          activityDate,
+          activityTimestamp:
+            getActivityTimestamp(activityDate),
+        };
+      });
+    })
     .sort(
       (a, b) =>
-        parseLocalDate(
-          b.date
-        ).getTime() -
-        parseLocalDate(
-          a.date
-        ).getTime()
+        b.activityTimestamp - a.activityTimestamp
     );
 
   return (
@@ -262,14 +327,21 @@ export default function RecentTradesCard({
                 No recent trades
               </div>
             ) : (
-              recentTrades.map((trade) => {
-                const isProfit =
-                  trade.pnl >= 0;
+recentTrades.map((recentTrade) => {
+  const {
+    group,
+    trade,
+    summary,
+    activityDate,
+  } = recentTrade;
 
-                const formattedDate =
-                  parseLocalDate(
-                    trade.date
-                  ).toLocaleDateString(
+  const isProfit =
+    summary.pnl >= 0;
+
+  const formattedDate =
+    parseLocalDate(
+      activityDate
+    ).toLocaleDateString(
                     "en-US",
                     {
                       month: "short",
@@ -280,7 +352,7 @@ export default function RecentTradesCard({
 
                 return (
                   <div
-                    key={trade.id}
+                    key={group.key}
                     className="
                       relative
                       left-1
@@ -411,8 +483,8 @@ export default function RecentTradesCard({
                         trade.currency
                       )}
                       {Math.abs(
-                        trade.pnl
-                      ).toFixed(2)}
+  summary.pnl
+).toFixed(2)}
                     </div>
 
                   </div>

@@ -13,6 +13,11 @@ import {
 } from "@/types/note";
 
 import {
+  groupTradesByLogicalContract,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import {
   useEffect,
   useRef,
   useState,
@@ -48,7 +53,7 @@ export default function NoteLinkedTrades({
 
 const dragStateRef =
   useRef<{
-    tradeLinkId: string;
+    tradeLinkIds: string[];
     offsetX: number;
     offsetY: number;
     currentX: number;
@@ -87,254 +92,221 @@ const dragStateRef =
   // START TRADE CARD DRAG
   // =====================================================
 
-  function handleTradePointerDown(
-    event: React.PointerEvent<HTMLDivElement>,
-    link: NoteTradeLink
-  ) {
+function handleTradePointerDown(
+  event: React.PointerEvent<HTMLDivElement>,
+  link: NoteTradeLink,
+  relatedLinks: NoteTradeLink[]
+) {
 
-    if (
-      event.button !== 0
-    ) {
+  if (event.button !== 0) {
+    return;
+  }
 
-      return;
-    }
+  const canvas = canvasRef.current;
 
-    const canvas =
-      canvasRef.current;
+  if (!canvas) {
+    return;
+  }
 
-    if (
-      !canvas
-    ) {
+  const canvasRect =
+    canvas.getBoundingClientRect();
 
-      return;
-    }
+  const pointerX =
+    event.clientX - canvasRect.left;
 
-    const canvasRect =
-      canvas.getBoundingClientRect();
+  const pointerY =
+    event.clientY - canvasRect.top;
 
-    const pointerX =
-      event.clientX -
-      canvasRect.left;
+  dragStateRef.current = {
 
-    const pointerY =
-      event.clientY -
-      canvasRect.top;
+    tradeLinkIds:
+      relatedLinks.map((item) => item.id),
 
-    dragStateRef.current = {
+    offsetX:
+      pointerX - link.positionX,
 
-      tradeLinkId:
-        link.id,
+    offsetY:
+      pointerY - link.positionY,
 
-      offsetX:
-        pointerX -
-        link.positionX,
+    currentX:
+      link.positionX,
 
-      offsetY:
-        pointerY -
-        link.positionY,
+    currentY:
+      link.positionY,
 
-      currentX:
-        link.positionX,
+  };
 
-      currentY:
-        link.positionY,
+  event.currentTarget.setPointerCapture(
+    event.pointerId
+  );
 
-    };
+  event.preventDefault();
+  event.stopPropagation();
+}
 
-    event.currentTarget.setPointerCapture(
+// =====================================================
+// DRAG TRADE CARD
+// =====================================================
+
+function handleTradePointerMove(
+  event: React.PointerEvent<HTMLDivElement>
+) {
+
+  const dragState =
+    dragStateRef.current;
+
+  if (!dragState) {
+    return;
+  }
+
+  const canvas =
+    canvasRef.current;
+
+  if (!canvas) {
+    return;
+  }
+
+  const canvasRect =
+    canvas.getBoundingClientRect();
+
+  const pointerX =
+    event.clientX - canvasRect.left;
+
+  const pointerY =
+    event.clientY - canvasRect.top;
+
+  const positionX =
+    Math.max(
+      0,
+      pointerX - dragState.offsetX
+    );
+
+  const positionY =
+    Math.max(
+      0,
+      pointerY - dragState.offsetY
+    );
+
+  dragState.currentX = positionX;
+  dragState.currentY = positionY;
+
+  setLocalTradeLinks(
+    (currentLinks) =>
+      currentLinks.map((item) =>
+        dragState.tradeLinkIds.includes(item.id)
+          ? {
+              ...item,
+              positionX,
+              positionY,
+            }
+          : item
+      )
+  );
+}
+
+
+// =====================================================
+// END TRADE CARD DRAG
+// =====================================================
+
+async function handleTradePointerUp(
+  event: React.PointerEvent<HTMLDivElement>
+) {
+
+  const dragState =
+    dragStateRef.current;
+
+  if (!dragState) {
+    return;
+  }
+
+  dragStateRef.current = null;
+
+  const links =
+    localTradeLinks.filter((item) =>
+      dragState.tradeLinkIds.includes(item.id)
+    );
+
+  try {
+
+    event.currentTarget.releasePointerCapture(
       event.pointerId
     );
 
-    event.preventDefault();
-    event.stopPropagation();
+  } catch {
+
+    // Pointer capture may already
+    // have been released.
+
   }
 
+  for (const link of links) {
 
-  // =====================================================
-  // DRAG TRADE CARD
-  // =====================================================
-
-  function handleTradePointerMove(
-    event: React.PointerEvent<HTMLDivElement>
-  ) {
-
-    const dragState =
-      dragStateRef.current;
-
-    if (
-      !dragState
-    ) {
-
-      return;
-    }
-
-    const canvas =
-      canvasRef.current;
-
-    if (
-      !canvas
-    ) {
-
-      return;
-    }
-
-    const canvasRect =
-      canvas.getBoundingClientRect();
-
-    const pointerX =
-      event.clientX -
-      canvasRect.left;
-
-    const pointerY =
-      event.clientY -
-      canvasRect.top;
-
-    const positionX =
-      Math.max(
-        0,
-        pointerX -
-          dragState.offsetX
-      );
-
-    const positionY =
-      Math.max(
-        0,
-        pointerY -
-          dragState.offsetY
-      );
-
-    // ===================================================
-    // UPDATE DRAG STATE
-    // ===================================================
-
-    dragState.currentX =
-      positionX;
-
-    dragState.currentY =
-      positionY;
-
-    // ===================================================
-    // LOCAL UI UPDATE ONLY
-    // ===================================================
-
-    setLocalTradeLinks(
-      (currentLinks) =>
-        currentLinks.map(
-          (item) =>
-            item.id ===
-            dragState.tradeLinkId
-              ? {
-                  ...item,
-
-                  positionX:
-                    positionX,
-
-                  positionY:
-                    positionY,
-                }
-              : item
-        )
+    await onTradeLinkPositionChange(
+      link,
+      dragState.currentX,
+      dragState.currentY
     );
 
   }
-
-
-  // =====================================================
-  // END TRADE CARD DRAG
-  // =====================================================
-
-  async function handleTradePointerUp(
-    event: React.PointerEvent<HTMLDivElement>
-  ) {
-
-    const dragState =
-      dragStateRef.current;
-
-    if (
-      !dragState
-    ) {
-
-      return;
-    }
-
-    dragStateRef.current =
-      null;
-
-    const link =
-      localTradeLinks.find(
-        (item) =>
-          item.id ===
-          dragState.tradeLinkId
-      );
-
-    if (
-      link
-    ) {
-
-      await onTradeLinkPositionChange(
-        link,
-        dragState.currentX,
-        dragState.currentY
-      );
-
-    }
-
-    try {
-
-      event.currentTarget.releasePointerCapture(
-        event.pointerId
-      );
-
-    } catch {
-
-      // Pointer capture may already
-      // have been released.
-
-    }
-
-  }
-
-
+}
 
   // =====================================================
   // ATTACHED TRADES
   // =====================================================
 
+// =====================================================
+// ATTACHED LOGICAL TRADES
+// =====================================================
+
+const tradeLinksByTradeId =
+  new Map<string, NoteTradeLink[]>();
+
+for (const link of localTradeLinks) {
+
+  const existing =
+    tradeLinksByTradeId.get(link.tradeId) ?? [];
+
+  existing.push(link);
+
+  tradeLinksByTradeId.set(
+    link.tradeId,
+    existing
+  );
+}
+
 const attachedTrades =
-  localTradeLinks
-    .map(
-      (link) => {
+  groupTradesByLogicalContract(trades)
+    .flatMap((group) => {
 
-        const trade =
-          trades.find(
-            (item) =>
-              item.id ===
-              link.tradeId
-          );
+      const relatedLinks =
+        group.trades.flatMap(
+          (trade) =>
+            tradeLinksByTradeId.get(trade.id) ?? []
+        );
 
-        if (
-          !trade
-        ) {
-
-          return null;
-        }
-
-        return {
-          link,
-          trade,
-        };
-
+      if (relatedLinks.length === 0) {
+        return [];
       }
-    )
-    .filter(
-      (
-        item
-      ): item is {
-        link: NoteTradeLink;
-        trade: Trade;
-      } =>
-        Boolean(item)
-    );
+
+      // Prefer the link belonging to the
+      // representative trade for card layout.
+      const link =
+        relatedLinks.find(
+          (item) =>
+            item.tradeId ===
+            group.representativeTrade.id
+        ) ?? relatedLinks[0];
+
+      return [{
+        key: group.key,
+        link,
+        relatedLinks,
+        trade: group.representativeTrade,
+        summary: summarizeLogicalTradeGroup(group),
+      }];
+
+    });
 
 
   // =====================================================
@@ -775,14 +747,15 @@ return (
 
 {attachedTrades.map(
   ({
+    key,
     link,
+    relatedLinks,
     trade,
+    summary,
   }) => (
 
 <div
-  key={
-    trade.id
-  }
+key={key}
   className="pointer-events-auto group absolute cursor-move rounded-[8px] border border-white/[0.06] bg-[#0b1220] px-4 py-3"
   style={{
     left:
@@ -807,10 +780,11 @@ return (
   onPointerDown={(
     event
   ) =>
-    handleTradePointerDown(
-      event,
-      link
-    )
+handleTradePointerDown(
+  event,
+  link,
+  relatedLinks
+)
   }
 >
 
@@ -847,9 +821,15 @@ return (
       event.preventDefault();
       event.stopPropagation();
 
-      onRemoveTrade(
-        trade.id
-      );
+const tradeIds = new Set(
+  relatedLinks.map(
+    (item) => item.tradeId
+  )
+);
+
+for (const tradeId of tradeIds) {
+  onRemoveTrade(tradeId);
+}
 
     }}
     className="
@@ -888,34 +868,29 @@ return (
 
             <div className="relative translate-x-[10px] translate-y-[8px]">
 
-           <div className="flex items-center gap-2 pt-3">
+<div className="flex items-center gap-2 pt-3">
 
-              <p className="text-[13px] font-semibold text-white">
-                {trade.ticker}
-              </p>
-<span
-  className={`flex h-[18px] w-[36px] items-center justify-center rounded-[4px] text-[10px] font-medium ${
-    ["LONG", "CALL"].includes(
-      getDisplaySide(
-        trade
-      )
-    )
-      ? "bg-emerald-500/10 text-emerald-400"
-      : ["SHORT", "PUT"].includes(
-          getDisplaySide(
-            trade
-          )
-        )
-        ? "bg-red-500/10 text-red-400"
-        : "bg-[#0b0c1e] text-slate-500"
-  }`}
->
-  {getDisplaySide(
-    trade
-  )}
-</span>
+  <p className="text-[13px] font-semibold text-white">
+    {trade.ticker}
+  </p>
 
-            </div>
+  <span
+    className={`flex h-[18px] w-[36px] items-center justify-center rounded-[4px] text-[10px] font-medium ${
+      ["LONG", "CALL"].includes(getDisplaySide(trade))
+        ? "bg-emerald-500/10 text-emerald-400"
+        : ["SHORT", "PUT"].includes(getDisplaySide(trade))
+          ? "bg-red-500/10 text-red-400"
+          : "bg-[#0b0c1e] text-slate-500"
+    }`}
+  >
+    {getDisplaySide(trade)}
+  </span>
+
+  <span className="text-[10px] font-medium text-slate-500">
+    {summary.quantity} QTY
+  </span>
+
+</div>
 
 
             {/* ========================================= */}
@@ -1037,9 +1012,11 @@ return (
                 </p>
 
                 <p className="mt-1 text-[12px] font-medium text-slate-300">
-                  {getHoldingTime(
-                    trade
-                  )}
+                {getHoldingTime({
+  ...trade,
+  openedAt: summary.openedAt,
+  closedAt: summary.closedAt,
+})}
                 </p>
 
               </div>
@@ -1053,19 +1030,17 @@ return (
                   P&L
                 </p>
 
-                <p
-                  className={`mt-1 text-[12px] font-semibold ${
-                    trade.pnl > 0
-                      ? "text-emerald-400"
-                      : trade.pnl < 0
-                        ? "text-red-400"
-                        : "text-slate-400"
-                  }`}
-                >
-                  {formatPnL(
-                    trade.pnl
-                  )}
-                </p>
+<p
+  className={`mt-1 text-[12px] font-semibold ${
+    summary.pnl > 0
+      ? "text-emerald-400"
+      : summary.pnl < 0
+        ? "text-red-400"
+        : "text-slate-400"
+  }`}
+>
+  {formatPnL(summary.pnl)}
+</p>
 
               </div>
 

@@ -1,5 +1,10 @@
 import { Trade } from "@/types/trade";
 
+import {
+  groupTradesByLogicalOrder,
+  type LogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 // =================================================
 // PERFORMANCE BREAKDOWN ROW TYPES
 // =================================================
@@ -84,6 +89,59 @@ export function isCompletedTrade(trade: Trade): boolean {
       trade.status === "BREAKEVEN"
     )
   );
+}
+
+/**
+ * Performance Breakdown grouping.
+ *
+ * First groups records using the existing logical-order rules.
+ * Then separates different instruments within each order group.
+ *
+ * This prevents different option contracts from being combined
+ * simply because they share an IBKR OrderID.
+ *
+ * Records without a contractKey retain individual trade identity
+ * rather than being merged without reliable instrument identity.
+ */
+function groupPerformanceBreakdownTrades(
+  trades: readonly Trade[]
+): LogicalTradeGroup[] {
+  const orderGroups =
+    groupTradesByLogicalOrder(trades);
+
+  return orderGroups.flatMap((orderGroup) => {
+    const instrumentGroups =
+      new Map<string, Trade[]>();
+
+    for (const trade of orderGroup.trades) {
+      const contractKey =
+        trade.contractKey
+          ?.trim()
+          .toUpperCase();
+
+      const instrumentKey = contractKey
+        ? `contract:${contractKey}`
+        : `trade:${trade.id}`;
+
+      const existing =
+        instrumentGroups.get(instrumentKey) ?? [];
+
+      existing.push(trade);
+
+      instrumentGroups.set(
+        instrumentKey,
+        existing
+      );
+    }
+
+    return Array.from(
+      instrumentGroups.entries()
+    ).map(([instrumentKey, groupedTrades]) => ({
+      key: `${orderGroup.key}:${instrumentKey}`,
+      trades: groupedTrades,
+      representativeTrade: groupedTrades[0],
+    }));
+  });
 }
 
 // =================================================
@@ -203,29 +261,40 @@ function sumCommissions(
   );
 }
 
+
 // =================================================
-// WIN RATE
+// LOGICAL TRADE WIN RATE
 // =================================================
 
-function calculateCompletedWinRate(
-  trades: Trade[]
+function isCompletedLogicalTrade(
+  group: LogicalTradeGroup
+): boolean {
+  return (
+    group.trades.length > 0 &&
+    group.trades.every(isCompletedTrade)
+  );
+}
+
+function calculateCompletedLogicalWinRate(
+  groups: LogicalTradeGroup[]
 ): number {
-  const completedTrades =
-    trades.filter(isCompletedTrade);
+  const completedGroups =
+    groups.filter(isCompletedLogicalTrade);
 
-  if (completedTrades.length === 0) {
+  if (completedGroups.length === 0) {
     return 0;
   }
 
-  const winningTrades =
-    completedTrades.filter(
-      trade => trade.status === "WIN"
+  const winningGroups =
+    completedGroups.filter(
+      (group) =>
+        sumCompletedPnL(group.trades) > 0
     ).length;
 
   return Number(
     (
-      winningTrades /
-      completedTrades.length *
+      winningGroups /
+      completedGroups.length *
       100
     ).toFixed(1)
   );
@@ -244,11 +313,17 @@ interface MixBucket {
 
   left: Trade[];
   right: Trade[];
+
+  leftLogicalTrades: LogicalTradeGroup[];
+  rightLogicalTrades: LogicalTradeGroup[];
 }
 
 const MIX_GROUP_DEFINITIONS: Omit<
   MixBucket,
-  "left" | "right"
+  | "left"
+  | "right"
+  | "leftLogicalTrades"
+  | "rightLogicalTrades"
 >[] = [
   {
     key: "stocks",
@@ -301,88 +376,89 @@ const MIX_GROUP_DEFINITIONS: Omit<
 ];
 
 function generateMixRows(
-  trades: Trade[]
+  logicalTrades: LogicalTradeGroup[]
 ): PerformanceMixRow[] {
   const buckets = new Map<string, MixBucket>();
 
-  for (const definition of MIX_GROUP_DEFINITIONS) {
-    buckets.set(definition.key, {
-      ...definition,
-      left: [],
-      right: [],
-    });
-  }
+for (const definition of MIX_GROUP_DEFINITIONS) {
+  buckets.set(definition.key, {
+    ...definition,
+    left: [],
+    right: [],
+    leftLogicalTrades: [],
+    rightLogicalTrades: [],
+  });
+}
 
-  for (const trade of trades) {
-    const assetType = getAssetType(trade);
+for (const logicalTrade of logicalTrades) {
+  const trade = logicalTrade.representativeTrade;
 
-    let bucketKey: string;
-    let direction: "LEFT" | "RIGHT";
+  const assetType = getAssetType(trade);
 
-    if (assetType === "Options") {
-      // Manual option entries currently do not record
-      // Call/Put metadata. Preserve their LONG/SHORT
-      // direction and keep them in a separate group.
-      if (isManualTrade(trade)) {
-        bucketKey = "manual-options";
-        direction =
-          trade.side === "LONG" ? "LEFT" : "RIGHT";
-      } else {
-        const optionType = getOptionType(trade);
+  let bucketKey: string;
+  let direction: "LEFT" | "RIGHT";
 
-        if (optionType === "CALL") {
-          bucketKey = "options";
-          direction = "LEFT";
-        } else if (optionType === "PUT") {
-          bucketKey = "options";
-          direction = "RIGHT";
-        } else {
-          // Keep unrecognized option contracts visible
-          // without guessing their option type.
-          bucketKey = "unclassified-options";
-          direction =
-            trade.side === "LONG" ? "LEFT" : "RIGHT";
-        }
-      }
-    } else {
-      switch (assetType) {
-        case "Stocks":
-          bucketKey = "stocks";
-          break;
-
-        case "Crypto":
-          bucketKey = "crypto";
-          break;
-
-        case "Forex":
-          bucketKey = "forex";
-          break;
-
-        case "Futures":
-          bucketKey = "futures";
-          break;
-
-        default:
-          bucketKey = "other";
-          break;
-      }
-
+  if (assetType === "Options") {
+    if (isManualTrade(trade)) {
+      bucketKey = "manual-options";
       direction =
         trade.side === "LONG" ? "LEFT" : "RIGHT";
-    }
-
-    const bucket = buckets.get(bucketKey);
-
-    if (!bucket) {
-      continue;
-    }
-
-    if (direction === "LEFT") {
-      bucket.left.push(trade);
     } else {
-      bucket.right.push(trade);
+      const optionType = getOptionType(trade);
+
+      if (optionType === "CALL") {
+        bucketKey = "options";
+        direction = "LEFT";
+      } else if (optionType === "PUT") {
+        bucketKey = "options";
+        direction = "RIGHT";
+      } else {
+        bucketKey = "unclassified-options";
+        direction =
+          trade.side === "LONG" ? "LEFT" : "RIGHT";
+      }
     }
+  } else {
+    switch (assetType) {
+      case "Stocks":
+        bucketKey = "stocks";
+        break;
+
+      case "Crypto":
+        bucketKey = "crypto";
+        break;
+
+      case "Forex":
+        bucketKey = "forex";
+        break;
+
+      case "Futures":
+        bucketKey = "futures";
+        break;
+
+      default:
+        bucketKey = "other";
+        break;
+    }
+
+    direction =
+      trade.side === "LONG" ? "LEFT" : "RIGHT";
   }
+
+  const bucket = buckets.get(bucketKey);
+
+  if (!bucket) {
+    continue;
+  }
+
+  if (direction === "LEFT") {
+    bucket.left.push(...logicalTrade.trades);
+    bucket.leftLogicalTrades.push(logicalTrade);
+  } else {
+    bucket.right.push(...logicalTrade.trades);
+    bucket.rightLogicalTrades.push(logicalTrade);
+  }
+}
 
   return MIX_GROUP_DEFINITIONS
     .map(definition => {
@@ -395,27 +471,34 @@ function generateMixRows(
         leftLabel: bucket.leftLabel,
         rightLabel: bucket.rightLabel,
 
-        leftTrades: bucket.left.length,
-        rightTrades: bucket.right.length,
+leftTrades: bucket.leftLogicalTrades.length,
+rightTrades: bucket.rightLogicalTrades.length,
 
-        leftCompletedTrades:
-  bucket.left.filter(isCompletedTrade).length,
+leftCompletedTrades:
+  bucket.leftLogicalTrades.filter(
+    isCompletedLogicalTrade
+  ).length,
 
 rightCompletedTrades:
-  bucket.right.filter(isCompletedTrade).length,
+  bucket.rightLogicalTrades.filter(
+    isCompletedLogicalTrade
+  ).length,
 
-        leftPnl: sumCompletedPnL(bucket.left),
-        rightPnl: sumCompletedPnL(bucket.right),
+// Preserve existing FIFO allocation-based accounting.
+leftPnl: sumCompletedPnL(bucket.left),
+rightPnl: sumCompletedPnL(bucket.right),
 
-        leftWinRate: calculateCompletedWinRate(
-          bucket.left
-        ),
-        rightWinRate: calculateCompletedWinRate(
-          bucket.right
-        ),
+leftWinRate: calculateCompletedLogicalWinRate(
+  bucket.leftLogicalTrades
+),
 
-        leftCommissions: sumCommissions(bucket.left),
-        rightCommissions: sumCommissions(bucket.right),
+rightWinRate: calculateCompletedLogicalWinRate(
+  bucket.rightLogicalTrades
+),
+
+// Preserve existing commission calculations.
+leftCommissions: sumCommissions(bucket.left),
+rightCommissions: sumCommissions(bucket.right),
       };
     })
 .filter((row) => {
@@ -480,6 +563,38 @@ function parseTradeDate(
   return date;
 }
 
+function getLogicalTradeDate(
+  group: LogicalTradeGroup
+): string {
+  let latestDateString:
+    | string
+    | undefined;
+
+  let latestDate: Date | null = null;
+
+  for (const trade of group.trades) {
+    const parsedDate =
+      parseTradeDate(trade.date);
+
+    if (!parsedDate) {
+      continue;
+    }
+
+    if (
+      !latestDate ||
+      parsedDate.getTime() > latestDate.getTime()
+    ) {
+      latestDate = parsedDate;
+      latestDateString = trade.date;
+    }
+  }
+
+  return (
+    latestDateString ??
+    group.representativeTrade.date
+  );
+}
+
 // =================================================
 // WEEKDAY AGGREGATION
 // =================================================
@@ -493,44 +608,90 @@ const STANDARD_WEEKDAYS = [
 ];
 
 function generateWeekdayRows(
-  trades: Trade[]
+  logicalTrades: LogicalTradeGroup[]
 ): PerformanceWeekdayRow[] {
-  // Weekday performance is based on completed trades,
-  // attributed to their trade.date (the closing date
-  // for reconstructed completed trades).
-  const completedTrades =
-    trades.filter(isCompletedTrade);
+  const completedGroups =
+    logicalTrades.filter(isCompletedLogicalTrade);
 
-  const tradesByDay = new Map<number, Trade[]>();
+  // Logical trade counts and Win Rate are attributed
+  // to the group's latest closing date.
+  const logicalTradesByDay =
+    new Map<number, LogicalTradeGroup[]>();
 
-  for (const trade of completedTrades) {
-    const date = parseTradeDate(trade.date);
+  // P&L and commissions retain each allocation's
+  // original closing date.
+  const allocationsByDay =
+    new Map<number, Trade[]>();
 
-    if (!date) {
-      continue;
+  for (const group of completedGroups) {
+    // Assign the logical trade to its latest closing date.
+    const logicalDate = parseTradeDate(
+      getLogicalTradeDate(group)
+    );
+
+    if (logicalDate) {
+      const dayNumber = logicalDate.getDay();
+
+      const existingGroups =
+        logicalTradesByDay.get(dayNumber) ?? [];
+
+      existingGroups.push(group);
+
+      logicalTradesByDay.set(
+        dayNumber,
+        existingGroups
+      );
     }
 
-    const dayNumber = date.getDay();
-    const existing =
-      tradesByDay.get(dayNumber) ?? [];
+    // Assign each FIFO allocation to its own closing date.
+    for (const trade of group.trades) {
+      const allocationDate =
+        parseTradeDate(trade.date);
 
-    existing.push(trade);
-    tradesByDay.set(dayNumber, existing);
+      if (!allocationDate) {
+        continue;
+      }
+
+      const dayNumber = allocationDate.getDay();
+
+      const existingAllocations =
+        allocationsByDay.get(dayNumber) ?? [];
+
+      existingAllocations.push(trade);
+
+      allocationsByDay.set(
+        dayNumber,
+        existingAllocations
+      );
+    }
   }
 
   const buildRow = (
     dayNumber: number,
     day: string
   ): PerformanceWeekdayRow => {
-    const dayTrades =
-      tradesByDay.get(dayNumber) ?? [];
+    const dayGroups =
+      logicalTradesByDay.get(dayNumber) ?? [];
+
+    const dayAllocations =
+      allocationsByDay.get(dayNumber) ?? [];
 
     return {
       day,
-      trades: dayTrades.length,
-      pnl: sumCompletedPnL(dayTrades),
-      winRate: calculateCompletedWinRate(dayTrades),
-      commissions: sumCommissions(dayTrades),
+
+      // Count logical trades, not FIFO allocations.
+      trades: dayGroups.length,
+
+      // Preserve original allocation-date attribution.
+      pnl: sumCompletedPnL(dayAllocations),
+
+      // Win Rate uses completed logical trades.
+      winRate:
+        calculateCompletedLogicalWinRate(dayGroups),
+
+      // Preserve original commission-date attribution.
+      commissions:
+        sumCommissions(dayAllocations),
     };
   };
 
@@ -540,16 +701,21 @@ function generateWeekdayRows(
         buildRow(dayNumber, day)
     );
 
-  // Always show Monday through Friday.
-  // Add Saturday and/or Sunday only when a completed
-  // trade has that closing date.
-  if ((tradesByDay.get(6) ?? []).length > 0) {
+  // Include weekends when either logical trades or
+  // financial allocations exist on that day.
+  if (
+    (logicalTradesByDay.get(6) ?? []).length > 0 ||
+    (allocationsByDay.get(6) ?? []).length > 0
+  ) {
     weekdayRows.push(
       buildRow(6, "Saturday")
     );
   }
 
-  if ((tradesByDay.get(0) ?? []).length > 0) {
+  if (
+    (logicalTradesByDay.get(0) ?? []).length > 0 ||
+    (allocationsByDay.get(0) ?? []).length > 0
+  ) {
     weekdayRows.push(
       buildRow(0, "Sunday")
     );
@@ -563,23 +729,33 @@ function generateWeekdayRows(
 // =================================================
 
 function generateSymbolRows(
-  trades: Trade[]
+  logicalTrades: LogicalTradeGroup[]
 ): PerformanceSymbolRow[] {
-  const groups = new Map<string, Trade[]>();
+  const groups =
+    new Map<string, LogicalTradeGroup[]>();
 
-  for (const trade of trades) {
+  for (const logicalTrade of logicalTrades) {
+    const trade = logicalTrade.representativeTrade;
+
     const symbol =
       trade.ticker.trim().toUpperCase() ||
       "UNKNOWN";
 
-    const existing = groups.get(symbol) ?? [];
+    const existing =
+      groups.get(symbol) ?? [];
 
-    existing.push(trade);
+    existing.push(logicalTrade);
+
     groups.set(symbol, existing);
   }
 
   return Array.from(groups.entries())
-    .map(([symbol, symbolTrades]) => {
+    .map(([symbol, symbolGroups]) => {
+      const symbolTrades =
+        symbolGroups.flatMap(
+          (group) => group.trades
+        );
+
       const assetTypes = Array.from(
         new Set(
           symbolTrades.map(getAssetType)
@@ -594,12 +770,14 @@ function generateSymbolRows(
             ? assetTypes[0]
             : "Mixed",
 
-        trades: symbolTrades.length,
+        // Count logical trades, including open trades.
+        trades: symbolGroups.length,
 
+        // Preserve existing FIFO allocation-based accounting.
         pnl: sumCompletedPnL(symbolTrades),
 
         winRate:
-          calculateCompletedWinRate(symbolTrades),
+          calculateCompletedLogicalWinRate(symbolGroups),
 
         commissions:
           sumCommissions(symbolTrades),
@@ -673,6 +851,9 @@ export function calculateCommissions(
 export function generatePerformanceBreakdownAnalytics(
   trades: Trade[]
 ): PerformanceBreakdownData {
+    // Create logical groups for the three breakdown views.
+  const logicalTrades =
+    groupPerformanceBreakdownTrades(trades);
   // Preserve the existing summary calculations.
   const longPnL =
     calculateLongPnL(trades);
@@ -733,8 +914,8 @@ const grossPnL =
     shortPercentage,
 
     // Real data for the three Performance Breakdown views.
-    mixRows: generateMixRows(trades),
-    weekdayRows: generateWeekdayRows(trades),
-    symbolRows: generateSymbolRows(trades),
+mixRows: generateMixRows(logicalTrades),
+weekdayRows: generateWeekdayRows(logicalTrades),
+symbolRows: generateSymbolRows(logicalTrades),
   };
 }

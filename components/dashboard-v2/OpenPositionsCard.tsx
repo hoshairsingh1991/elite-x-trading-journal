@@ -6,6 +6,11 @@ import {
 
 import AssetIcon from "@/components/common/AssetIcon";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 interface OpenPositionsCardProps {
   trades: Trade[];
 }
@@ -13,21 +18,84 @@ interface OpenPositionsCardProps {
 export default function OpenPositionsCard({
   trades,
 }: OpenPositionsCardProps) {
-const openTrades = trades
-  .filter(
-    (trade) => trade.isOpen
+  // =================================================
+  // OPEN LOGICAL POSITIONS
+  // =================================================
+
+  const openPositions = groupTradesByLogicalOrder(
+    trades.filter(
+      (trade) =>
+        trade.isOpen ||
+        trade.status === "OPEN"
+    )
   )
-  .sort((a, b) => {
-    const aTime = a.openedAt
-      ? new Date(a.openedAt).getTime()
-      : 0;
+    .flatMap((orderGroup) => {
+      // Keep different instruments separate,
+      // even when they share the same broker order ID.
+      const instrumentGroups = new Map<string, Trade[]>();
 
-    const bTime = b.openedAt
-      ? new Date(b.openedAt).getTime()
-      : 0;
+      for (const trade of orderGroup.trades) {
+        const contractKey = trade.contractKey
+          ?.trim()
+          .toUpperCase();
 
-    return bTime - aTime;
-  });
+        const instrumentKey = contractKey
+          ? `contract:${contractKey}`
+          : `trade:${trade.id}`;
+
+        const existing =
+          instrumentGroups.get(instrumentKey) ?? [];
+
+        existing.push(trade);
+
+        instrumentGroups.set(
+          instrumentKey,
+          existing
+        );
+      }
+
+      return Array.from(
+        instrumentGroups.entries()
+      ).map(([instrumentKey, groupedTrades]) => {
+        const group = {
+          key: `${orderGroup.key}:${instrumentKey}`,
+          trades: groupedTrades,
+          representativeTrade: groupedTrades[0],
+        };
+
+        const summary =
+          summarizeLogicalTradeGroup(group);
+
+        // Use the most recent opening activity
+        // within this logical position.
+        const activityTimestamp = groupedTrades.reduce(
+          (latestTimestamp, candidate) => {
+            const activityDate =
+              candidate.openedAt ?? candidate.date;
+
+            const timestamp = activityDate
+              ? new Date(activityDate).getTime()
+              : 0;
+
+            return Number.isFinite(timestamp)
+              ? Math.max(latestTimestamp, timestamp)
+              : latestTimestamp;
+          },
+          0
+        );
+
+        return {
+          group,
+          trade: group.representativeTrade,
+          summary,
+          activityTimestamp,
+        };
+      });
+    })
+    .sort(
+      (a, b) =>
+        b.activityTimestamp - a.activityTimestamp
+    );
 
   function formatQuantity(
     quantity: number
@@ -125,7 +193,7 @@ function getPositionLabel(trade: Trade) {
               text-white
             "
           >
-            Open Positions ({openTrades.length})
+            Open Positions ({openPositions.length})
           </h3>
         </div>
       </div>
@@ -215,7 +283,7 @@ function getPositionLabel(trade: Trade) {
     [&::-webkit-scrollbar]:hidden
   "
 >
-  {openTrades.length === 0 ? (
+  {openPositions.length === 0 ? (
     <div
       className="
         flex
@@ -229,11 +297,22 @@ function getPositionLabel(trade: Trade) {
       No open positions
     </div>
   ) : (
-    openTrades.map((trade) => {
+openPositions.map((position) => {
+  const {
+    group,
+    trade,
+    summary,
+  } = position;
 
-      return (
-        <div
-          key={trade.id}
+  const totalCommission =
+    Math.abs(
+      Number(summary.entryFees ?? 0) +
+      Number(summary.exitFees ?? 0)
+    );
+
+  return (
+    <div
+      key={group.key}
           className="
             relative
             left-1
@@ -336,9 +415,9 @@ ${
     text-slate-300
   "
 >
-  {formatQuantity(
-    trade.quantity
-  )}
+{formatQuantity(
+  Number(summary.quantity ?? 0)
+)}
 </div>
 
           {/* ----------------------------------- */}
@@ -358,9 +437,7 @@ ${
             {getCurrencySymbol(
               trade.feeCurrency ?? trade.currency
             )}
-            {Math.abs(
-              trade.fees
-            ).toFixed(2)}
+            {totalCommission.toFixed(2)}
           </div>
         </div>
       );

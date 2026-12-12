@@ -1678,3 +1678,141 @@ tradeCount={...}
 **Next priority when continuing this area:** Verify the multi-leg options order edge case and perform representative runtime checks for grouped filtering, sorting, pagination, and manual trade interactions. Do not change the shared grouping contract without evidence and focused tests.
 
 **Instruction to the next chat:** Read this handoff before proposing code changes. Identify the exact affected surface, inspect the current source, and work only on the necessary layer. Do not redo completed work or assume that an issue in Trade History requires changes to Daily Review.
+
+
+---
+
+# ADDENDUM — DECEMBER 12, 2026
+## Additional Logical Trade Grouping Work
+
+### 1. Shared Grouping Helper Enhancement
+
+**File:** `lib/trades/calculateLogicalTradeCount.ts`
+
+Added:
+
+```ts
+groupTradesByLogicalContract()
+```
+
+This is an additive helper that:
+- First groups trades by logical order.
+- Separates different contracts using normalized `contractKey`.
+- Keeps records without a contract key individually identified by trade ID.
+- Preserves the existing `groupTradesByLogicalOrder()` implementation.
+
+`calculateLogicalTradeCount()` remains unchanged and continues using `groupTradesByLogicalOrder()`.
+
+The new helper only affects components that explicitly import and use it.
+
+### 2. Dashboard KPI Grid — Completed
+
+**Files:**
+- `lib/dashboard/dashboardMetrics.ts`
+- `lib/dashboard/dashboardMetrics.test.ts`
+
+Dashboard KPI calculations now use logical trade groups for:
+- Total trade count.
+- Winning and losing trades.
+- Average winning and losing trade.
+- Profit factor.
+- Expectancy.
+- Most traded symbol.
+- Average trade duration.
+
+**Accounting boundary preserved:**
+
+Net P&L, fees, daily P&L, and other allocation-based financial calculations remain based on the underlying FIFO-derived records.
+
+No changes were made to canonical executions, FIFO pairing, or accounting logic.
+
+**Validation confirmed:**
+- TypeScript passed.
+- Focused dashboard tests: 16/16 passed.
+- Full Vitest suite: 10 files, 73 tests passed.
+- Production build passed.
+- `git diff --check` passed after cleaning an extra trailing blank line.
+
+### 3. Notes — Logical Trade Linking and Snapshots
+
+**Files:**
+- `components/notes/NoteTradeSelector.tsx`
+- `components/notes/NoteLinkedTrades.tsx`
+- `app/notes/page.tsx` — existing integration and removal handlers remain in place.
+
+The Notes trade picker now uses `groupTradesByLogicalContract()` and `summarizeLogicalTradeGroup()`.
+
+Completed behavior:
+
+- Multiple FIFO allocation records belonging to the same logical order and contract appear as one picker entry.
+- Picker quantity and P&L use aggregated summary values.
+- Selecting a group links its representative trade ID through the existing Notes relationship.
+- The linked snapshot resolves the representative ID back to the complete logical group.
+- The snapshot displays aggregated quantity and P&L.
+- Existing drag behavior was adapted to move associated legacy links together.
+
+**Database architecture unchanged:**
+
+- No migration required.
+- No changes to the `note_trades` schema.
+- Notes continue referencing existing trade IDs.
+- Logical groups remain derived presentation data.
+
+**Manual verification confirmed:**
+- Picker displays one grouped trade.
+- Example quantity displays as 2.
+- Example combined P&L displays correctly as $83.30 instead of the individual allocation value of $41.30.
+- `npx tsc --noEmit` passed after the Notes changes.
+
+A fresh full Vitest run and production build remain part of final pre-push validation.
+
+### 4. Deliberately Deferred Notes Improvements
+
+These are not blockers for the primary grouping requirement:
+
+- Further refinement of aggregated entry/exit price and date presentation.
+- Batch removal and parent-state synchronization for legacy duplicate links.
+- Memoization of logical snapshot grouping during drag operations.
+
+Revisit these only when needed. Do not expand the current scope unnecessarily.
+
+### 5. Current Overall Checkpoint
+
+| Area | Status |
+|---|---|
+| Shared logical grouping | Implemented |
+| Contract-level grouping helper | Implemented |
+| Dashboard KPI metrics | Implemented and validated |
+| Daily Review | Implemented in previously documented surfaces |
+| Trade History | Implemented |
+| Demo Trade History | Implemented |
+| Notes trade picker | Implemented and manually verified |
+| Notes linked snapshot quantity and P&L | Implemented and manually verified |
+| Canonical execution ledger | Unchanged |
+| FIFO reconstruction | Unchanged |
+| Accounting calculations | Preserved |
+| Notes database schema | Unchanged |
+
+### 6. Final GitHub Push Checklist
+
+Before considering this work complete:
+
+```bash
+npx tsc --noEmit
+npx vitest run
+npm run build
+git diff --check
+```
+
+Then review all changes:
+
+```bash
+git status
+git diff
+```
+
+Ensure all intended source files and updated documentation are included. Preserve the existing `docs/` working notes.
+
+After validation, commit and push the completed work to GitHub.
+
+**Final objective:** Complete logical trade grouping across the reviewed Elite X surfaces without changing canonical execution data, FIFO reconstruction, or the accounting model.

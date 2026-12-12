@@ -5,6 +5,16 @@ import {
   generatePnLAnalytics,
 } from "@/lib/analytics/pnlAnalytics";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import type {
+  LogicalTradeGroup,
+  LogicalTradeSummary,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 export interface DashboardMetrics {
   netPnL: number;
 
@@ -65,36 +75,103 @@ export function isClosedTrade(
   );
 }
 
+
 // =================================================
 // HELPERS
 // =================================================
 
+interface DashboardLogicalTrade {
+  group: LogicalTradeGroup;
+  summary: LogicalTradeSummary;
+  ticker: string;
+}
+
+/**
+ * Uses the shared logical-order grouping engine,
+ * then partitions each order by contract.
+ *
+ * Different option contracts must never be collapsed
+ * merely because they share the same IBKR OrderID.
+ *
+ * Missing contract keys fall back to trade identity.
+ */
+function getDashboardLogicalTrades(
+  trades: readonly Trade[]
+): DashboardLogicalTrade[] {
+  return groupTradesByLogicalOrder(trades).flatMap(
+    (orderGroup) => {
+      const instrumentGroups =
+        new Map<string, Trade[]>();
+
+      for (const trade of orderGroup.trades) {
+        const contractKey =
+          trade.contractKey?.trim().toUpperCase();
+
+        const instrumentKey = contractKey
+          ? `contract:${contractKey}`
+          : `trade:${trade.id}`;
+
+        const existing =
+          instrumentGroups.get(instrumentKey) ?? [];
+
+        existing.push(trade);
+
+        instrumentGroups.set(
+          instrumentKey,
+          existing
+        );
+      }
+
+      return Array.from(
+        instrumentGroups.entries()
+      ).map(([instrumentKey, groupedTrades]) => {
+        const group: LogicalTradeGroup = {
+          key: `${orderGroup.key}:${instrumentKey}`,
+          trades: groupedTrades,
+          representativeTrade: groupedTrades[0],
+        };
+
+        return {
+          group,
+          summary: summarizeLogicalTradeGroup(group),
+          ticker: group.representativeTrade.ticker || "",
+        };
+      });
+    }
+  );
+}
+
+// =================================================
+// WIN / LOSS CLASSIFICATION
+// =================================================
+
 function calculateWinningTrades(
-  trades: Trade[]
-): number {
+  trades: DashboardLogicalTrade[]
+): DashboardLogicalTrade[] {
   return trades.filter(
     (trade) =>
-      trade.status === "WIN"
-  ).length;
+      trade.summary.status === "WIN"
+  );
 }
 
 function calculateLosingTrades(
-  trades: Trade[]
-): number {
+  trades: DashboardLogicalTrade[]
+): DashboardLogicalTrade[] {
   return trades.filter(
     (trade) =>
-      trade.status === "LOSS"
-  ).length;
+      trade.summary.status === "LOSS"
+  );
 }
 
+// =================================================
+// AVERAGE LOSS
+// =================================================
+
 function calculateAverageLoss(
-  trades: Trade[]
+  trades: DashboardLogicalTrade[]
 ): number {
   const losingTrades =
-    trades.filter(
-      (trade) =>
-        trade.status === "LOSS"
-    );
+    calculateLosingTrades(trades);
 
   if (losingTrades.length === 0) {
     return 0;
@@ -103,42 +180,39 @@ function calculateAverageLoss(
   const totalLoss =
     losingTrades.reduce(
       (sum, trade) =>
-        sum + Math.abs(trade.pnl),
+        sum + Math.abs(trade.summary.pnl),
       0
     );
 
-  return (
-    totalLoss /
-    losingTrades.length
-  );
+  return totalLoss / losingTrades.length;
 }
 
+// =================================================
+// PROFIT FACTOR
+// =================================================
+
 function calculateProfitFactor(
-  trades: Trade[]
+  trades: DashboardLogicalTrade[]
 ): number {
+  const winningTrades =
+    calculateWinningTrades(trades);
+
+  const losingTrades =
+    calculateLosingTrades(trades);
+
   const grossProfit =
-    trades
-      .filter(
-        (trade) =>
-          trade.status === "WIN"
-      )
-      .reduce(
-        (sum, trade) =>
-          sum + trade.pnl,
-        0
-      );
+    winningTrades.reduce(
+      (sum, trade) =>
+        sum + trade.summary.pnl,
+      0
+    );
 
   const grossLoss =
-    trades
-      .filter(
-        (trade) =>
-          trade.status === "LOSS"
-      )
-      .reduce(
-        (sum, trade) =>
-          sum + Math.abs(trade.pnl),
-        0
-      );
+    losingTrades.reduce(
+      (sum, trade) =>
+        sum + Math.abs(trade.summary.pnl),
+      0
+    );
 
   if (grossLoss === 0) {
     return 0;
@@ -147,136 +221,140 @@ function calculateProfitFactor(
   return grossProfit / grossLoss;
 }
 
+// =================================================
+// EXPECTANCY
+// =================================================
+
 function calculateExpectancy(
-  trades: Trade[]
+  trades: DashboardLogicalTrade[]
 ): number {
   const winningTrades =
-    calculateWinningTrades(
-      trades
-    );
+    calculateWinningTrades(trades);
 
   const losingTrades =
-    calculateLosingTrades(
-      trades
-    );
+    calculateLosingTrades(trades);
 
-  const totalClosedTrades =
-    winningTrades +
-    losingTrades;
+  // Preserve the existing convention:
+  // Breakeven trades are excluded from the
+  // win/loss expectancy probability denominator.
+  const classifiedTrades =
+    winningTrades.length +
+    losingTrades.length;
 
-  if (totalClosedTrades === 0) {
+  if (classifiedTrades === 0) {
     return 0;
   }
 
   const grossProfit =
-    trades
-      .filter(
-        (trade) =>
-          trade.status === "WIN"
-      )
-      .reduce(
-        (sum, trade) =>
-          sum + trade.pnl,
-        0
-      );
-
-  const avgWin =
-    winningTrades > 0
-      ? grossProfit / winningTrades
-      : 0;
-
-  const avgLoss =
-    calculateAverageLoss(
-      trades
+    winningTrades.reduce(
+      (sum, trade) =>
+        sum + trade.summary.pnl,
+      0
     );
 
+  const averageWin =
+    winningTrades.length > 0
+      ? grossProfit / winningTrades.length
+      : 0;
+
+  const averageLoss =
+    calculateAverageLoss(trades);
+
   const winRate =
-    winningTrades /
-    totalClosedTrades;
+    winningTrades.length / classifiedTrades;
 
   const lossRate =
-    losingTrades /
-    totalClosedTrades;
+    losingTrades.length / classifiedTrades;
 
   return (
-    (winRate * avgWin) -
-    (lossRate * avgLoss)
+    winRate * averageWin -
+    lossRate * averageLoss
   );
 }
 
+// =================================================
+// MOST TRADED SYMBOL
+// =================================================
+
 function calculateMostTradedSymbol(
-  trades: Trade[]
+  trades: DashboardLogicalTrade[]
 ): string {
-  if (trades.length === 0) {
-    return "";
-  }
+  const counts = new Map<string, number>();
 
-  const counts:
-    Record<string, number> = {};
-
-  trades.forEach((trade) => {
+  for (const trade of trades) {
     const ticker = trade.ticker;
 
-    counts[ticker] =
-      (counts[ticker] || 0) + 1;
-  });
+    if (!ticker) {
+      continue;
+    }
+
+    counts.set(
+      ticker,
+      (counts.get(ticker) ?? 0) + 1
+    );
+  }
 
   let mostTraded = "";
   let highestCount = 0;
 
-  Object.entries(counts)
-    .forEach(([ticker, count]) => {
-      if (count > highestCount) {
-        highestCount = count;
-        mostTraded = ticker;
-      }
-    });
+  for (const [ticker, count] of counts) {
+    if (count > highestCount) {
+      highestCount = count;
+      mostTraded = ticker;
+    }
+  }
 
   return mostTraded;
 }
 
+// =================================================
+// AVERAGE TRADE DURATION
+// =================================================
+
 function calculateAverageTradeDuration(
-  trades: Trade[]
+  trades: DashboardLogicalTrade[]
 ): number {
   const durations: number[] = [];
 
-  trades.forEach((trade) => {
+  for (const logicalTrade of trades) {
+    const { group, summary } = logicalTrade;
+
     if (
-      trade.openedAt &&
-      trade.closedAt
+      summary.openedAt &&
+      summary.closedAt
     ) {
       const opened =
-        new Date(
-          trade.openedAt
-        ).getTime();
+        Date.parse(summary.openedAt);
 
       const closed =
-        new Date(
-          trade.closedAt
-        ).getTime();
+        Date.parse(summary.closedAt);
 
       const minutes =
-        (closed - opened) /
-        (1000 * 60);
+        (closed - opened) / (1000 * 60);
 
-      if (minutes > 0) {
+      if (
+        Number.isFinite(minutes) &&
+        minutes > 0
+      ) {
         durations.push(minutes);
+        continue;
       }
-
-      return;
     }
 
-    if (
-      trade.holdingDays &&
-      trade.holdingDays > 0
-    ) {
-      durations.push(
-        trade.holdingDays *
-        24 *
-        60
-      );
+    // Legacy fallback: use at most one holding duration
+    // for this logical trade, never one per allocation.
+    const holdingDays =
+      group.trades.find(
+        (trade) =>
+          typeof trade.holdingDays === "number" &&
+          Number.isFinite(trade.holdingDays) &&
+          trade.holdingDays > 0
+      )?.holdingDays;
+
+    if (holdingDays !== undefined) {
+      durations.push(holdingDays * 24 * 60);
     }
-  });
+  }
 
   if (durations.length === 0) {
     return 0;
@@ -284,16 +362,15 @@ function calculateAverageTradeDuration(
 
   const total =
     durations.reduce(
-      (sum, value) =>
-        sum + value,
+      (sum, duration) =>
+        sum + duration,
       0
     );
 
-  return (
-    total /
-    durations.length
-  );
+  return total / durations.length;
 }
+
+
 
 // =================================================
 // MASTER DASHBOARD METRICS
@@ -304,34 +381,40 @@ export function getDashboardMetrics({
   realizedTrades,
 }: DashboardMetricsInput): DashboardMetrics {
 
-  // Defensive lifecycle validation:
-  // Never allow an open or invalid-status trade
-  // to enter realized-performance calculations.
-
+  // Only valid closed trades participate in
+  // realized performance calculations.
   const closedTrades =
-    realizedTrades.filter(
-      isClosedTrade
-    );
+    realizedTrades.filter(isClosedTrade);
 
+  // Keep the original allocation records for
+  // daily P&L, net P&L, streaks and volatility.
   const analytics =
     generatePnLAnalytics(
       closedTrades,
       "ALL"
     );
 
+  // Logical grouping is applied separately for
+  // trade-level outcome and duration calculations.
+  const closedLogicalTrades =
+    getDashboardLogicalTrades(closedTrades);
+
+  const activityLogicalTrades =
+    getDashboardLogicalTrades(activityTrades);
+
   const winningTrades =
-    calculateWinningTrades(
-      closedTrades
-    );
+    calculateWinningTrades(closedLogicalTrades);
 
   const losingTrades =
-    calculateLosingTrades(
-      closedTrades
-    );
+    calculateLosingTrades(closedLogicalTrades);
 
   const totalTrades =
-    closedTrades.length;
+    closedLogicalTrades.length;
 
+  // IMPORTANT:
+  // Net P&L remains the sum of original FIFO
+  // allocations. Do not sum the logical summaries
+  // here as a second accounting calculation.
   const netPnL =
     closedTrades.reduce(
       (sum, trade) =>
@@ -340,29 +423,23 @@ export function getDashboardMetrics({
     );
 
   const avgWin =
-    winningTrades > 0
-      ? closedTrades
-          .filter(
-            (trade) =>
-              trade.status === "WIN"
-          )
-          .reduce(
-            (sum, trade) =>
-              sum + trade.pnl,
-            0
-          ) /
-        winningTrades
+    winningTrades.length > 0
+      ? winningTrades.reduce(
+          (sum, trade) =>
+            sum + trade.summary.pnl,
+          0
+        ) / winningTrades.length
       : 0;
 
   const avgLoss =
     calculateAverageLoss(
-      closedTrades
+      closedLogicalTrades
     );
 
   const winRate =
     totalTrades > 0
       ? (
-          winningTrades /
+          winningTrades.length /
           totalTrades
         ) * 100
       : 0;
@@ -372,9 +449,9 @@ export function getDashboardMetrics({
 
     totalTrades,
 
-    winningTrades,
+    winningTrades: winningTrades.length,
 
-    losingTrades,
+    losingTrades: losingTrades.length,
 
     winRate,
 
@@ -384,12 +461,12 @@ export function getDashboardMetrics({
 
     profitFactor:
       calculateProfitFactor(
-        closedTrades
+        closedLogicalTrades
       ),
 
     expectancy:
       calculateExpectancy(
-        closedTrades
+        closedLogicalTrades
       ),
 
     bestDay:
@@ -415,12 +492,12 @@ export function getDashboardMetrics({
 
     mostTradedSymbol:
       calculateMostTradedSymbol(
-        activityTrades
+        activityLogicalTrades
       ),
 
     averageTradeDurationMinutes:
       calculateAverageTradeDuration(
-        closedTrades
+        closedLogicalTrades
       ),
   };
 }
