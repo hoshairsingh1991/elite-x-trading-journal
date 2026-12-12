@@ -16,6 +16,11 @@ import AddTradeModal from "@/components/trades/AddTradeModal";
 
 import TradesToolbar from "@/components/trades/TradesToolbar";
 
+import {
+  groupTradesByLogicalOrder,
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 import { supabase } from "@/lib/supabase";
 
 import UserMenuV2
@@ -792,180 +797,149 @@ if (latestSyncError) {
 
 }, []);
 
-  // =================================================
-  // FILTERED TRADES
-  // =================================================
+// =================================================
+// FILTERED LOGICAL TRADES
+// =================================================
 
-  const filteredTrades =
-    useMemo(() => {
+const filteredLogicalTradeGroups = useMemo(() => {
+  // Group first, then filter.
+  // Never filter individual FIFO allocations before grouping.
+  const logicalGroups = groupTradesByLogicalOrder(trades);
 
-      return trades.filter(
-        (trade) => {
+  const search = searchQuery.toLowerCase().trim();
 
-                  // =========================================
-          // SEARCH
-          // =========================================
+  return logicalGroups.filter((group) => {
+    const trade = group.representativeTrade;
 
-          const search =
-            searchQuery
-              .toLowerCase()
-              .trim();
+    const summary =
+      summarizeLogicalTradeGroup(group);
 
-          const matchesSearch =
-            !search ||
-            trade.ticker
-              ?.toLowerCase()
-              .includes(search) ||
-            trade.account
-              ?.toLowerCase()
-              .includes(search) ||
-            trade.date
-              ?.toLowerCase()
-              .includes(search) ||
-            trade.assetType
-              ?.toLowerCase()
-              .includes(search);
+    // =========================================
+    // SEARCH
+    // =========================================
 
-      // =========================================
-      // ACCOUNT
-      // =========================================
-
-      const matchesAccount =
-
-        accountFilter ===
-          "ALL" ||
-
-        trade.account ===
-          accountFilter;
-
-
-          // =========================================
-          // STATUS
-          // =========================================
-
-          const isExpiredWorthless =
-
-            trade.assetType
-            ?.toUpperCase() ===
-            "OPTIONS" &&
-            trade.exitPrice ===
-              0 &&
-            trade.status ===
-              "LOSS";
-
-          const matchesStatus =
-
-            statusFilter ===
-              "ALL" ||
-
-            (
-              statusFilter ===
-                "EXPIRED_WORTHLESS"
-
-                ? isExpiredWorthless
-
-                : trade.status ===
-                  statusFilter
-            );
-
-// =========================================
-// SIDE / OPTION TYPE
-// =========================================
-
-const matchesSide =
-  sideFilter === "ALL" ||
-
-  // -------------------------------
-  // LONG
-  // -------------------------------
-  (
-    sideFilter === "LONG" &&
-    trade.assetType !== "Options" &&
-    trade.side === "LONG"
-  ) ||
-
-  // -------------------------------
-  // SHORT
-  // -------------------------------
-  (
-    sideFilter === "SHORT" &&
-    trade.assetType !== "Options" &&
-    trade.side === "SHORT"
-  ) ||
-
-  // -------------------------------
-  // CALL
-  // -------------------------------
-  (
-    sideFilter === "CALL" &&
-    trade.assetType === "Options" &&
-    trade.contractKey?.endsWith("_C")
-  ) ||
-
-  // -------------------------------
-  // PUT
-  // -------------------------------
-  (
-    sideFilter === "PUT" &&
-    trade.assetType === "Options" &&
-    trade.contractKey?.endsWith("_P")
-  );
-
-          // =========================================
-          // ASSET TYPE
-          // =========================================
-
-          const matchesAsset =
-
-            assetFilter ===
-              "ALL" ||
-
-            trade.assetType ===
-              assetFilter;
-
-// =========================================
-// DATE RANGE
-// CLOSED TRADES: CLOSE DATE
-// OPEN TRADES: OPEN DATE
-// =========================================
-
-const activityDate = trade.isOpen
-  ? trade.openedAt ?? trade.date
-  : trade.closedAt ?? trade.date;
-
-const activityDateKey =
-  getLocalDateKey(activityDate);
-
-const matchesFromDate =
-  !fromDate ||
-  (!!activityDateKey && activityDateKey >= fromDate);
-
-const matchesToDate =
-  !toDate ||
-  (!!activityDateKey && activityDateKey <= toDate);
-
-return (
-  matchesSearch &&
-  matchesAccount &&
-  matchesStatus &&
-  matchesSide &&
-  matchesAsset &&
-  matchesFromDate &&
-  matchesToDate
-);
-        }
+    const matchesSearch =
+      !search ||
+      group.trades.some((groupTrade) =>
+        [
+          groupTrade.ticker,
+          groupTrade.account,
+          groupTrade.date,
+          groupTrade.assetType,
+        ].some((value) =>
+          value?.toLowerCase().includes(search)
+        )
       );
 
-    }, [
-      trades,
-      searchQuery,
-      accountFilter,
-      statusFilter,
-      sideFilter,
-      assetFilter,
-      fromDate,
-      toDate,
-    ]);
+    // =========================================
+    // ACCOUNT
+    // =========================================
+
+    const matchesAccount =
+      accountFilter === "ALL" ||
+      group.trades.some(
+        (groupTrade) =>
+          groupTrade.account === accountFilter
+      );
+
+    // =========================================
+    // STATUS
+    // =========================================
+
+    const isExpiredWorthless =
+      trade.assetType?.toUpperCase() === "OPTIONS" &&
+      summary.exitPrice === 0 &&
+      summary.status === "LOSS";
+
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (
+        statusFilter === "EXPIRED_WORTHLESS"
+          ? isExpiredWorthless
+          : summary.status === statusFilter
+      );
+
+    // =========================================
+    // SIDE / OPTION TYPE
+    // =========================================
+
+    const matchesSide =
+      sideFilter === "ALL" ||
+
+      (
+        sideFilter === "LONG" &&
+        trade.assetType !== "Options" &&
+        trade.side === "LONG"
+      ) ||
+
+      (
+        sideFilter === "SHORT" &&
+        trade.assetType !== "Options" &&
+        trade.side === "SHORT"
+      ) ||
+
+      (
+        sideFilter === "CALL" &&
+        trade.assetType === "Options" &&
+        trade.contractKey?.endsWith("_C")
+      ) ||
+
+      (
+        sideFilter === "PUT" &&
+        trade.assetType === "Options" &&
+        trade.contractKey?.endsWith("_P")
+      );
+
+    // =========================================
+    // ASSET TYPE
+    // =========================================
+
+    const matchesAsset =
+      assetFilter === "ALL" ||
+      trade.assetType === assetFilter;
+
+    // =========================================
+    // DATE RANGE
+    // CLOSED GROUPS: LATEST CLOSE DATE
+    // OPEN GROUPS: OPEN DATE
+    // =========================================
+
+    const activityDate = summary.isOpen
+      ? summary.openedAt ?? trade.date
+      : summary.closedAt ?? trade.date;
+
+    const activityDateKey =
+      getLocalDateKey(activityDate);
+
+    const matchesFromDate =
+      !fromDate ||
+      (!!activityDateKey && activityDateKey >= fromDate);
+
+    const matchesToDate =
+      !toDate ||
+      (!!activityDateKey && activityDateKey <= toDate);
+
+    return (
+      matchesSearch &&
+      matchesAccount &&
+      matchesStatus &&
+      matchesSide &&
+      matchesAsset &&
+      matchesFromDate &&
+      matchesToDate
+    );
+  });
+
+}, [
+  trades,
+  searchQuery,
+  accountFilter,
+  statusFilter,
+  sideFilter,
+  assetFilter,
+  fromDate,
+  toDate,
+]);
 
 // =================================================
 // LAST IMPORT FORMATTER
@@ -1070,7 +1044,7 @@ return (
   "
 >
 <p className="mt-1 translate-y-0 text-[18px] font-bold text-slate-200">
-  {filteredTrades.length}
+  {filteredLogicalTradeGroups.length}
 </p>
 
   <div className="mt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">
@@ -1309,13 +1283,11 @@ return (
 {/* ================================================= */}
 
 <TradesTable
-  trades={filteredTrades}
+  logicalTradeGroups={filteredLogicalTradeGroups}
   allTrades={trades}
-  tradeCount={filteredTrades.length}
   onSelectTrade={handleSelectTrade}
   brokerConnections={brokerConnections}
 />
-
   </div>
 </div>
 

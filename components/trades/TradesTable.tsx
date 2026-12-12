@@ -20,15 +20,30 @@ import {
 
 import AssetIcon from "@/components/common/AssetIcon";
 
+import type {
+  LogicalTradeGroup,
+  LogicalTradeSummary,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
+import {
+  summarizeLogicalTradeGroup,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 interface BrokerConnection {
   broker_account_id: string;
   account_alias: string;
 }
 
+interface LogicalTradeTableRow {
+  group: LogicalTradeGroup;
+  trade: Trade;
+  summary: LogicalTradeSummary;
+  activityTimestamp: number;
+}
+
 interface TradesTableProps {
-  trades: Trade[];
+  logicalTradeGroups: LogicalTradeGroup[];
   allTrades?: Trade[];
-  tradeCount: number;
   onSelectTrade: (trade: Trade) => void;
   brokerConnections: BrokerConnection[];
 }
@@ -63,9 +78,8 @@ function parseLocalDate(
 }
 
 export default function TradesTable({
-  trades,
-  allTrades = trades,
-  tradeCount,
+  logicalTradeGroups,
+  allTrades = [],
   onSelectTrade,
   brokerConnections,
 }: TradesTableProps) {
@@ -167,48 +181,53 @@ const handleSelectTrade =
     );
   };
 
-  const safeTrades =
-    Array.isArray(trades)
-      ? trades
-      : [];
-
 // =================================================
-// SORT TRADES
+// SORT LOGICAL TRADES
 // NEWEST ACTIVITY → OLDEST
-// CLOSED: CLOSE TIMESTAMP
-// OPEN: OPEN TIMESTAMP
+// CLOSED: GROUP CLOSE TIMESTAMP
+// OPEN: GROUP OPEN TIMESTAMP
 // =================================================
 
-const getActivityTimestamp = (trade: Trade) => {
-  const activityDate = trade.isOpen
-    ? trade.openedAt
-    : trade.closedAt;
+const sortedLogicalTradeRows = useMemo(() => {
 
-  if (activityDate) {
-    const timestamp = activityDate.includes("T")
-      ? new Date(activityDate).getTime()
-      : parseLocalDate(activityDate).getTime();
+  const rows: LogicalTradeTableRow[] =
+    logicalTradeGroups.map((group) => {
 
-    if (Number.isFinite(timestamp)) {
-      return timestamp;
-    }
-  }
+      const trade = group.representativeTrade;
 
-  const fallbackTimestamp = parseLocalDate(
-    trade.date
-  ).getTime();
+      const summary =
+        summarizeLogicalTradeGroup(group);
 
-  return Number.isFinite(fallbackTimestamp)
-    ? fallbackTimestamp
-    : 0;
-};
+      const activityDate = summary.isOpen
+        ? summary.openedAt ?? trade.openedAt ?? trade.date
+        : summary.closedAt ?? trade.closedAt ?? trade.date;
 
-const sortedTrades = [...safeTrades].sort((a, b) => {
-  return (
-    getActivityTimestamp(b) -
-    getActivityTimestamp(a)
+      let activityTimestamp = 0;
+
+      if (activityDate) {
+        activityTimestamp = activityDate.includes("T")
+          ? new Date(activityDate).getTime()
+          : parseLocalDate(activityDate).getTime();
+      }
+
+      if (!Number.isFinite(activityTimestamp)) {
+        activityTimestamp = 0;
+      }
+
+      return {
+        group,
+        trade,
+        summary,
+        activityTimestamp,
+      };
+    });
+
+  return rows.sort(
+    (a, b) =>
+      b.activityTimestamp - a.activityTimestamp
   );
-});
+
+}, [logicalTradeGroups]);
 
 // =================================================
 // PAGINATION CALCULATION
@@ -217,26 +236,26 @@ const sortedTrades = [...safeTrades].sort((a, b) => {
 const totalPages = Math.max(
   1,
   Math.ceil(
-    sortedTrades.length /
+    sortedLogicalTradeRows.length /
       TRADES_PER_PAGE
   )
 );
 
-const paginatedTrades = useMemo(() => {
+const paginatedLogicalTradeRows = useMemo(() => {
+
   const startIndex =
-    (currentPage - 1) *
-    TRADES_PER_PAGE;
+    (currentPage - 1) * TRADES_PER_PAGE;
 
   const endIndex =
-    startIndex +
-    TRADES_PER_PAGE;
+    startIndex + TRADES_PER_PAGE;
 
-  return sortedTrades.slice(
+  return sortedLogicalTradeRows.slice(
     startIndex,
     endIndex
   );
+
 }, [
-  sortedTrades,
+  sortedLogicalTradeRows,
   currentPage,
 ]);
 
@@ -388,21 +407,31 @@ ${
     }}
   >
 
-    {paginatedTrades.map(
-      (
-        trade,
-        index
-      ) => {
+{paginatedLogicalTradeRows.map(
+  ({ group, trade, summary }) => {
 
-        
+    // Presentation-only aggregated values.
+    // Keep the original trade for editing and selection.
+    const displayTrade = {
+      ...trade,
+      quantity: summary.quantity,
+      entryPrice: summary.entryPrice,
+      exitPrice: summary.exitPrice,
+      pnl: summary.pnl,
+      fees: summary.fees,
+      entryFees: summary.entryFees,
+      exitFees: summary.exitFees,
+      openedAt: summary.openedAt,
+      closedAt: summary.closedAt,
+      isOpen: summary.isOpen,
+      status: summary.status,
+    };
 
-                  const isWinner =
-                    trade.status ===
-                    "WIN";
+    const isWinner =
+      summary.status === "WIN";
 
-                  const isOpen =
-                    trade.status ===
-                    "OPEN";
+    const isOpen =
+      summary.isOpen;
 
 // =================================================
 // LIFECYCLE ACTION LOCK
@@ -440,10 +469,7 @@ const isActionLocked =
                   return (
 
 <div
-  key={
-    trade.id ||
-    `trade-${index}`
-  }
+  key={group.key}
   className="
     relative
     grid
@@ -540,12 +566,10 @@ const isActionLocked =
   }
   className="flex h-[var(--trade-row-height)] cursor-pointer items-center justify-center border-b border-white/[0.04] px-5 text-center text-[13px] font-medium text-slate-400"
 >
-  {trade.openedAt
-    ? (() => {
-        const openedDate =
-          new Date(
-            trade.openedAt
-          );
+{displayTrade.openedAt
+  ? (() => {
+      const openedDate =
+        new Date(displayTrade.openedAt);
 
 return (
   <div className="flex flex-col items-center justify-center">
@@ -561,7 +585,7 @@ return (
     </span>
 
 <span className="mt-[4px] text-[11px] font-medium text-slate-500">
-  {trade.openedAt?.includes("T")
+  {displayTrade.openedAt?.includes("T")
     ? openedDate.toLocaleTimeString(
         "en-US",
         {
@@ -588,12 +612,10 @@ return (
   }
   className="relative left-[10px] flex h-[var(--trade-row-height)] cursor-pointer items-center justify-center border-b border-white/[0.04] px-5 text-center text-[13px] font-medium text-slate-400"
 >
-  {trade.closedAt
-    ? (() => {
-        const closedDate =
-          new Date(
-            trade.closedAt
-          );
+{displayTrade.closedAt
+  ? (() => {
+      const closedDate =
+        new Date(displayTrade.closedAt);
 
 {/* CLOSE DATE */}
 
@@ -611,7 +633,7 @@ return (
     </span>
 
 <span className="mt-[4px] text-[11px] font-medium text-slate-500">
-  {trade.closedAt?.includes("T")
+  {displayTrade.closedAt?.includes("T")
     ? closedDate.toLocaleTimeString(
         "en-US",
         {
@@ -627,21 +649,19 @@ return (
 : "--"}
 </div>
 
-
-
 {/* HOLDING */}
 
-{trade.openedAt ? (
+{displayTrade.openedAt ? (
   (() => {
 
     // =================================================
     // DETERMINE TIMESTAMP PRECISION
     // =================================================
-    
+
     const hasExactTimestamps =
-      trade.openedAt.includes("T") &&
-      !!trade.closedAt &&
-      trade.closedAt.includes("T");
+      displayTrade.openedAt.includes("T") &&
+      !!displayTrade.closedAt &&
+      displayTrade.closedAt.includes("T");
 
     let holding = "";
 
@@ -654,13 +674,13 @@ return (
 
       const openedTime =
         new Date(
-          trade.openedAt
+          displayTrade.openedAt
         ).getTime();
 
       const endTime =
-        trade.closedAt
+        displayTrade.closedAt
           ? new Date(
-              trade.closedAt
+              displayTrade.closedAt
             ).getTime()
           : Date.now();
 
@@ -690,8 +710,8 @@ return (
         days > 0
           ? `${days}d ${hours}h`
           : totalHours > 0
-          ? `${totalHours}h`
-          : `${totalMinutes}m`;
+            ? `${totalHours}h`
+            : `${totalMinutes}m`;
 
     }
 
@@ -703,11 +723,11 @@ return (
     else {
 
       const openDate =
-        trade.openedAt.split("T")[0];
+        displayTrade.openedAt.split("T")[0];
 
       const closeDate =
-        trade.closedAt
-          ? trade.closedAt.split("T")[0]
+        displayTrade.closedAt
+          ? displayTrade.closedAt.split("T")[0]
           : null;
 
       if (closeDate) {
@@ -806,49 +826,47 @@ return (
 
     }
 
-return (
-  <div className="relative left-[12px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-5">
+    return (
+      <div className="relative left-[12px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-5">
 
-        {trade.status === "OPEN" ? (
+        {displayTrade.status === "OPEN" ? (
 
           <div className="group relative flex items-center justify-center">
 
             {/* LIVE DOT */}
 
+            <div className="h-[8px] w-[8px] shrink-0 rounded-full bg-emerald-400" />
 
-  <div className="h-[8px] w-[8px] shrink-0 rounded-full bg-emerald-400" />
+            {/* EXPLICIT GAP */}
 
-  {/* EXPLICIT GAP */}
+            <span className="w-[6px]" />
 
-  <span className="w-[6px]" />
+            {/* HOLDING */}
 
-  {/* HOLDING */}
+            <span className="text-[13px] font-medium text-cyan-400">
+              {holding}
+            </span>
 
-  <span className="text-[13px] font-medium text-cyan-400">
-    {holding}
-  </span>
+            {/* TOOLTIP */}
 
-  
+            <div className="pointer-events-none absolute bottom-[135%] hidden whitespace-nowrap text-[12px] font-semibold tracking-[0.03em] text-slate-400 group-hover:block">
+              Position still open for{" "}
+              {holding}
+            </div>
 
-{/* TOOLTIP */}
-
-<div className="pointer-events-none absolute bottom-[135%] hidden whitespace-nowrap text-[12px] font-semibold tracking-[0.03em] text-slate-400 group-hover:block">
-  Position still open for{" "}
-  {holding}
-</div>
-
-</div>
+          </div>
 
         ) : (
 
           <span className="ml-[6px] text-[13px] font-medium text-cyan-400">
-  {holding}
-</span>
+            {holding}
+          </span>
 
         )}
 
       </div>
     );
+
   })()
 ) : (
   <div className="flex h-[40px] items-center justify-center border-b border-white/[0.04] px-5">
@@ -932,10 +950,10 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
 {/* ENTRY */}
 
 <div className="relative left-[20px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-5 text-center text-[14px] font-medium text-slate-400">
-  {trade.entryPrice > 0
+  {displayTrade.entryPrice > 0
     ? formatCurrency(
-        Number(trade.entryPrice),
-        trade.currency
+        Number(displayTrade.entryPrice),
+        displayTrade.currency
       )
     : "--"}
 </div>
@@ -944,10 +962,10 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
 
 <div className="relative left-[14px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-5 text-center text-[14px] font-medium text-slate-400">
 
-  {trade.exitPrice != null ? (
+  {displayTrade.exitPrice != null ? (
 
-    trade.exitPrice === 0 &&
-    trade.status === "LOSS"
+    displayTrade.exitPrice === 0 &&
+    displayTrade.status === "LOSS"
 
       ? (
           <span className="text-[12px] font-bold tracking-[0.02em] text-red-400">
@@ -957,8 +975,8 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
 
       : (
           formatCurrency(
-            Number(trade.exitPrice),
-            trade.currency
+            Number(displayTrade.exitPrice),
+            displayTrade.currency
           )
         )
 
@@ -969,11 +987,11 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
 {/* QTY */}
 
 <div className="relative left-[10px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-1 text-center text-[14px] font-medium text-slate-400">
- {trade.assetType === "Stocks"
-  ? Number(trade.quantity).toLocaleString("en-US", {
-      maximumFractionDigits: 4,
-    })
-  : trade.quantity}
+  {displayTrade.assetType === "Stocks"
+    ? Number(displayTrade.quantity).toLocaleString("en-US", {
+        maximumFractionDigits: 4,
+      })
+    : displayTrade.quantity}
 </div>
 
 {/* PNL */}
@@ -991,11 +1009,11 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
     "—"
   ) : (
     <>
-      {trade.pnl >= 0 ? "+" : "-"}
+      {displayTrade.pnl >= 0 ? "+" : "-"}
 
       {formatCurrency(
-        Math.abs(Number(trade.pnl)),
-        trade.currency
+        Math.abs(Number(displayTrade.pnl)),
+        displayTrade.currency
       )}
     </>
   )}
@@ -1005,15 +1023,15 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
 
 <div
   className={`relative left-[4px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-5 text-center text-[14px] font-medium ${
-    Number(trade.fees ?? 0) < 0
+    Number(displayTrade.fees ?? 0) < 0
       ? "text-emerald-400"
       : "text-slate-500"
   }`}
 >
   {formatCurrency(
-    Number(trade.fees ?? 0),
-    trade.feeCurrency ||
-      trade.currency
+    Number(displayTrade.fees ?? 0),
+    displayTrade.feeCurrency ||
+      displayTrade.currency
   )}
 </div>
 
@@ -1022,21 +1040,20 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
 <div className="relative left-[4px] flex h-[var(--trade-row-height)] items-center justify-center border-b border-white/[0.04] px-3 text-center">
   <span
     className={`text-[12px] font-bold uppercase tracking-[0.12em] ${
-      trade.status === "WIN"
+      displayTrade.status === "WIN"
         ? "text-emerald-400"
-        : trade.status === "LOSS"
+        : displayTrade.status === "LOSS"
         ? "text-red-400"
         : "text-slate-500"
     }`}
   >
-    {trade.status === "WIN"
+    {displayTrade.status === "WIN"
       ? "WIN"
-      : trade.status === "LOSS"
+      : displayTrade.status === "LOSS"
       ? "LOSS"
       : "--"}
   </span>
 </div>
-
 
 {/* STATUS */}
 
@@ -1087,42 +1104,42 @@ className={`text-[12px] font-bold uppercase tracking-[0.10em] ${
           )}
         </div>
  </div>
+
         {/* ================================================= */}
         {/* PAGINATION */}
         {/* ================================================= */}
 
         <div className="flex h-[56px] items-center justify-between border-t border-white/[0.05] px-5">
 
-          {/* RESULT COUNT */}
+{/* RESULT COUNT */}
 
-          <div className="translate-x-[20px] text-[12px] font-medium tracking-[0.02em] text-slate-500">
-            {sortedTrades.length === 0 ? (
-              "No trades"
-            ) : (
-              <>
-                Showing{" "}
-                <span className="text-slate-400">
-                  {(currentPage - 1) *
-                    TRADES_PER_PAGE +
-                    1}
-                </span>
-                {"–"}
-                <span className="text-slate-400">
-                  {Math.min(
-                    currentPage *
-                      TRADES_PER_PAGE,
-                    sortedTrades.length
-                  )}
-                </span>
-                {" of "}
-                <span className="text-slate-400">
-                  {sortedTrades.length}
-                </span>
-              </>
-            )}
-          </div>
+<div className="translate-x-[20px] text-[12px] font-medium tracking-[0.02em] text-slate-500">
+  {sortedLogicalTradeRows.length === 0 ? (
+    "No trades"
+  ) : (
+    <>
+      Showing{" "}
+      <span className="text-slate-400">
+        {(currentPage - 1) *
+          TRADES_PER_PAGE +
+          1}
+      </span>
+      {"–"}
+      <span className="text-slate-400">
+        {Math.min(
+          currentPage * TRADES_PER_PAGE,
+          sortedLogicalTradeRows.length
+        )}
+      </span>
+      {" of "}
+      <span className="text-slate-400">
+        {sortedLogicalTradeRows.length}
+      </span>
+    </>
+  )}
+</div>
 
-          {/* PAGE CONTROLS */}
+{/* PAGE CONTROLS */}
 
           {totalPages > 1 && (
             <div className="flex items-center gap-1">
