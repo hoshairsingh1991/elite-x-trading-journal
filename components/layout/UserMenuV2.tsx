@@ -177,39 +177,79 @@ const formattedPnL = `${
   ref={dropdownRef}
   className="relative z-[99999]"
 >
-      <button
+<button
+  aria-expanded={isOpen}
+  aria-label={isOpen ? "Close user menu" : "Open user menu"}
   onClick={() => {
-setMenuStats(
-  loadMenuStats()
-);
+    setMenuStats(loadMenuStats());
 
-setReportingCurrency(
-  loadReportingCurrency()
-);
+    setReportingCurrency(loadReportingCurrency());
 
-  setIsOpen(!isOpen);
-}}
-  className="flex items-center gap-3"
+    setIsOpen(!isOpen);
+  }}
+className="
+  group
+  flex
+  items-center
+  gap-3
+  bg-transparent
+  p-0
+  transition-transform
+  duration-200
+  ease-out
+  hover:-translate-y-0.5
+  focus-visible:outline-none
+  focus-visible:ring-2
+  focus-visible:ring-cyan-400/40
+  motion-reduce:transition-none
+"
 >
   <div className="relative">
 
-    <div className="flex h-9 w-9 items-center justify-center rounded-full border border-cyan-400/70 bg-[#071427] font-bold text-white shadow-[0_0_15px_rgba(34,211,238,0.25)]">
+    <div className="
+  flex
+  h-9
+  w-9
+  items-center
+  justify-center
+  rounded-full
+  border
+  border-cyan-400/70
+  bg-[#071427]
+  font-bold
+  text-white
+  shadow-[0_0_15px_rgba(34,211,238,0.25)]
+  transition-all
+  duration-200
+  ease-out
+  group-hover:scale-[1.04]
+  group-hover:border-cyan-300
+  group-hover:shadow-[0_0_20px_rgba(34,211,238,0.4)]
+">
   {initial}
 </div>
 
     <div className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#071427] bg-emerald-400" />
 
   </div>
-        <ChevronDown
-    size={16}
-    className={`text-slate-400 transition-transform ${
-      isOpen ? "rotate-180" : ""
-    }`}
-  />
+<ChevronDown
+  size={16}
+  className={`
+    text-slate-400
+    transition-all
+    duration-200
+    ease-out
+    ${
+      isOpen
+        ? "rotate-180 text-cyan-300"
+        : "group-hover:text-slate-200"
+    }
+  `}
+/>
 </button>
 
 {isOpen && (
-  <div className="absolute right-0 top-16 z-50 w-[360px] max-h-[80vh] overflow-y-auto rounded-[8px] border border-white/[0.06] bg-[#0f1728] p-5 shadow-[0_40px_120px_rgba(0,0,0,0.85)]">
+  <div className="absolute -right-1 top-16 z-50 w-[360px] max-h-[80vh] overflow-y-auto rounded-[8px] border border-white/[0.06] bg-[#0f1728] p-5 shadow-[0_40px_120px_rgba(0,0,0,0.85)]">
 
     <div className="overflow-hidden rounded-[8px] border border-white/[0.06] bg-[#0b0c1e]">
 
@@ -298,7 +338,7 @@ setReportingCurrency(
     size={13}
     style={{
       position: "relative",
-      left: "2px",
+      left: "4px",
     }}
   />
 
@@ -493,6 +533,7 @@ function Row({
     <button
       onClick={onClick}
       className="
+        group
         flex
         w-full
         items-center
@@ -504,72 +545,79 @@ function Row({
         text-left
         transition-all
         duration-200
-        hover:bg-white/[0.02]
+        hover:bg-white/[0.035]
+        active:bg-white/[0.05]
         last:border-b-0
+        focus-visible:outline-none
+        focus-visible:ring-1
+        focus-visible:ring-inset
+        focus-visible:ring-cyan-400/30
       "
     >
 
       <div className="flex items-center gap-5">
 
-        
-
         <div
           className={
             danger
-              ? "flex h-10 w-10 items-center justify-center text-red-400"
-              : "flex h-10 w-10 items-center justify-center text-slate-300"
+              ? "flex h-10 w-10 items-center justify-center text-red-400 transition-all duration-200 group-hover:scale-105 group-hover:text-red-300"
+              : "flex h-10 w-10 items-center justify-center text-slate-300 transition-all duration-200 group-hover:scale-105 group-hover:text-cyan-300"
           }
         >
           {icon}
-          
         </div>
 
         <div>
 
-                 {/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
+          {/* ===================================== */}
+          {/* INVISIBLE SPACER */}
+          {/* ===================================== */}
 
-<div className="h-[6px]" />
+          <div className="h-[6px]" />
 
           <p
             className={
               danger
-                ? "text-[14px] font-semibold text-red-400"
-                : "text-[14px] font-semibold text-white"
+                ? "text-[14px] font-semibold text-red-400 transition-colors duration-200 group-hover:text-red-300"
+                : "text-[14px] font-semibold text-white transition-colors duration-200 group-hover:text-cyan-100"
             }
           >
             {title}
           </p>
 
           {/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
+          {/* INVISIBLE SPACER */}
+          {/* ===================================== */}
 
-<div className="h-[2px]" />
+          <div className="h-[2px]" />
 
-         <p className="mt-1 mb-3 text-sm text-slate-500">
-  {subtitle}
-</p>
-{/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
+          <p
+            className={
+              danger
+                ? "mt-1 mb-3 text-sm text-slate-500 transition-colors duration-200 group-hover:text-red-300/70"
+                : "mt-1 mb-3 text-sm text-slate-500 transition-colors duration-200 group-hover:text-slate-300"
+            }
+          >
+            {subtitle}
+          </p>
 
-<div className="h-[4px]" />
+          {/* ===================================== */}
+          {/* INVISIBLE SPACER */}
+          {/* ===================================== */}
+
+          <div className="h-[4px]" />
 
         </div>
-
-
       </div>
-      
 
       <ChevronRight
-        className="text-slate-500"
+        className={
+          danger
+            ? "text-slate-500 transition-all duration-200 group-hover:translate-x-1 group-hover:text-red-300"
+            : "text-slate-500 transition-all duration-200 group-hover:translate-x-1 group-hover:text-cyan-300"
+        }
         size={18}
       />
     </button>
-
-
-
   );
 }

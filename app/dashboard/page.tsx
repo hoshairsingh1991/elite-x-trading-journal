@@ -116,6 +116,10 @@ from "@/lib/supabase";
 
 import { Trade } from "@/types/trade";
 
+import {
+  groupTradesByLogicalContract,
+} from "@/lib/trades/calculateLogicalTradeCount";
+
 export default function HomePage() {
 
   const router =
@@ -1071,23 +1075,29 @@ const performanceBreakdownAnalytics =
 
 
 
+const menuLogicalTradeCount =
+  groupTradesByLogicalContract(filteredTrades).length;
+
+const tradingDays =
+  new Set(
+    filteredTrades.map(
+      trade => trade.date
+    )
+  ).size;
+
 useEffect(() => {
   localStorage.setItem(
     "elite-x-menu-stats",
     JSON.stringify({
-      totalTrades,
+      totalTrades: menuLogicalTradeCount,
       totalPnL,
-      tradingDays: new Set(
-        filteredTrades.map(
-          trade => trade.date
-        )
-      ).size,
+      tradingDays,
     })
   );
 }, [
-  totalTrades,
+  menuLogicalTradeCount,
   totalPnL,
-  filteredTrades.length,
+  tradingDays,
 ]);
 
   // =================================================

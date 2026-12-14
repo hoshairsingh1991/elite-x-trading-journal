@@ -7,10 +7,12 @@ export default function Topbar() {
 
   return (
 
-    <header
-      className="
-        flex
-        h-[50px]
+<header
+  className="
+    relative
+    z-[100]
+    flex
+    h-[50px]
         items-center
         translate-y-2
         justify-end
