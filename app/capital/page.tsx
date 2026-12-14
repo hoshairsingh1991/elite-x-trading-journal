@@ -258,6 +258,90 @@ const [dateRangeStart, setDateRangeStart] =
 const [dateRangeEnd, setDateRangeEnd] =
   useState<Date | null>(() => new Date());
 
+  // Tracks whether the saved date filter has been restored.
+const [hasRestoredDateFilter, setHasRestoredDateFilter] =
+  useState(false);
+
+  // ===================================================
+// RESTORE CAPITAL DATE FILTER
+// ===================================================
+
+useEffect(() => {
+  try {
+    const savedFilter = localStorage.getItem(
+      "capitalDateFilter"
+    );
+
+    if (savedFilter) {
+      const parsed = JSON.parse(savedFilter);
+
+      if (typeof parsed.selectedPreset === "string") {
+        setSelectedPreset(parsed.selectedPreset);
+      }
+
+      const restoredStart =
+        parsed.startDate
+          ? new Date(parsed.startDate)
+          : null;
+
+      const restoredEnd =
+        parsed.endDate
+          ? new Date(parsed.endDate)
+          : null;
+
+      setDateRangeStart(
+        restoredStart &&
+        !Number.isNaN(restoredStart.getTime())
+          ? restoredStart
+          : null
+      );
+
+      setDateRangeEnd(
+        restoredEnd &&
+        !Number.isNaN(restoredEnd.getTime())
+          ? restoredEnd
+          : null
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Failed to restore Capital date filter:",
+      error
+    );
+  } finally {
+    setHasRestoredDateFilter(true);
+  }
+}, []);
+
+// ===================================================
+// PERSIST CAPITAL DATE FILTER
+// ===================================================
+
+useEffect(() => {
+  if (!hasRestoredDateFilter) return;
+
+  try {
+    localStorage.setItem(
+      "capitalDateFilter",
+      JSON.stringify({
+        selectedPreset,
+        startDate: dateRangeStart?.toISOString() ?? null,
+        endDate: dateRangeEnd?.toISOString() ?? null,
+      })
+    );
+  } catch (error) {
+    console.error(
+      "Failed to save Capital date filter:",
+      error
+    );
+  }
+}, [
+  selectedPreset,
+  dateRangeStart,
+  dateRangeEnd,
+  hasRestoredDateFilter,
+]);
+
 const [brokerFilter, setBrokerFilter] =
   useState("ALL");
 
@@ -598,6 +682,8 @@ const capitalActivitySummary = useMemo(
 
 <CapitalHeader
   selectedPreset={selectedPreset}
+  startDate={dateRangeStart}
+  endDate={dateRangeEnd}
   onDateRangeChange={(preset, start, end) => {
     setSelectedPreset(preset);
     setDateRangeStart(start);

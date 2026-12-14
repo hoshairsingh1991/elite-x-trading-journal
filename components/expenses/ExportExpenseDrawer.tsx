@@ -928,6 +928,8 @@ return (
 <DateRangePicker
   widthClass={reportingPickerWidth}
   selectedPreset={selectedPreset}
+  startDate={startDate}
+  endDate={endDate}
   onDateRangeChange={(
     preset,
     start,

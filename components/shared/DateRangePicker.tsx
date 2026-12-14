@@ -17,8 +17,10 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 
 interface DateRangePickerProps {
-
   selectedPreset: string;
+
+  startDate?: Date | null;
+  endDate?: Date | null;
 
   onDateRangeChange: (
     preset: string,
@@ -27,23 +29,20 @@ interface DateRangePickerProps {
   ) => void;
 
   widthClass?: string;
-
   heightClass?: string;
-
   preserveCustomRange?: boolean;
-
   variant?: "default" | "tradeHistory";
 }
 
 export default function DateRangePicker({
-
   selectedPreset,
+  startDate,
+  endDate,
   onDateRangeChange,
   widthClass,
   heightClass,
   preserveCustomRange = false,
   variant = "default",
-
 }: DateRangePickerProps) {
 
 const [open, setOpen] =
@@ -53,9 +52,53 @@ const [open, setOpen] =
 const [dateRange, setDateRange] =
   useState<DateRange | undefined>();
 
+  // =====================================================
+// CONTROLLED DATE RANGE
+// Parent state is authoritative when provided.
+// =====================================================
+
+const hasExternalDateRange =
+  startDate !== undefined ||
+  endDate !== undefined;
+
+const selectedDateRange: DateRange | undefined =
+  hasExternalDateRange
+    ? startDate || endDate
+      ? {
+          from: startDate ?? undefined,
+          to: endDate ?? undefined,
+        }
+      : undefined
+    : dateRange;
+
+
+
   const [calendarMonth, setCalendarMonth] = useState<Date>(
   new Date()
 );
+
+// =====================================================
+// SYNC CALENDAR MONTH WITH PARENT DATE STATE
+// =====================================================
+
+useEffect(() => {
+  const anchorDate =
+    startDate && !Number.isNaN(startDate.getTime())
+      ? startDate
+      : endDate && !Number.isNaN(endDate.getTime())
+        ? endDate
+        : null;
+
+  if (!anchorDate) return;
+
+  setCalendarMonth(
+    new Date(
+      anchorDate.getFullYear(),
+      anchorDate.getMonth(),
+      1
+    )
+  );
+}, [startDate, endDate]);
 
 const calculatePresetRange = (
   preset: string
@@ -100,12 +143,7 @@ case "This Week": {
 
 
 case "This Month": {
-  const end = new Date(
-    today.getFullYear(),
-    today.getMonth() + 1,
-    0
-  );
-
+  const end = new Date(today);
   end.setHours(23, 59, 59, 999);
 
   return {
@@ -205,6 +243,46 @@ const [displayRange, setDisplayRange] =
     calculatePresetRange(selectedPreset)
   );
 
+// =====================================================
+// DATE RANGE BUTTON LABEL
+// =====================================================
+
+const buttonDateRange =
+  hasExternalDateRange
+    ? selectedDateRange
+    : displayRange;
+
+const formatDateRangeLabel = (
+  range: DateRange | undefined
+): string => {
+  if (!range?.from) return "";
+
+  const from = range.from;
+  const to = range.to;
+
+  const formatFull = (date: Date) =>
+    date.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+
+  if (!to) return formatFull(from);
+
+  const isSameDay =
+    from.getFullYear() === to.getFullYear() &&
+    from.getMonth() === to.getMonth() &&
+    from.getDate() === to.getDate();
+
+  if (isSameDay) return formatFull(from);
+
+  return `${formatFull(from)} – ${formatFull(to)}`;
+};
+
+// =====================================================
+// SYNC PRESET DISPLAY RANGE
+// =====================================================
+
 useEffect(() => {
   if (
     preserveCustomRange &&
@@ -221,7 +299,7 @@ useEffect(() => {
   preserveCustomRange,
 ]);
 
-    /* =====================================================
+/* =====================================================
    DATE BUTTON CONTENT
    ===================================================== */
 
@@ -331,6 +409,7 @@ const calendarAreaY = "translate-y-0";
       ${dateButtonWidth}
       ${dateButtonHeight}
 
+group
 inline-flex
 items-center
 justify-between
@@ -356,13 +435,20 @@ ${dateButtonBackground}
   >
 <div className="flex items-center gap-3">
 
-  <CalendarIcon
-    size={16}
-    className={`
-      ${dateIconX}
-      ${dateIconY}
-    `}
-  />
+<CalendarIcon
+  size={16}
+  className={`
+    ${dateIconX}
+    ${dateIconY}
+
+    transition-all
+    duration-200
+    ease-out
+
+    group-hover:-rotate-6
+    group-hover:text-blue-300
+  `}
+/>
 
 <span
   className={`
@@ -370,40 +456,27 @@ ${dateButtonBackground}
     ${dateLabelY}
   `}
 >
-  {
-    displayRange?.from &&
-    displayRange?.to
-      ? `${displayRange.from.toLocaleDateString(
-          "en-US",
-          {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          }
-        )} - ${displayRange.to.toLocaleDateString(
-          "en-US",
-          {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          }
-        )}`
-      : "Date Range"
-  }
+{selectedPreset === "Custom"
+  ? "Date Range"
+  : buttonDateRange?.from
+    ? formatDateRangeLabel(buttonDateRange)
+    : "Date Range"}
 </span>
 
 </div>
 
 <span
-  className={`
-    whitespace-nowrap
-    text-slate-500
+className={`
+  whitespace-nowrap
+  ${selectedPreset === "Custom" ? "text-slate-300" : "text-slate-500"}
 
-    ${dateValueX}
-    ${dateValueY}
-  `}
+  ${dateValueX}
+  ${dateValueY}
+`}
 >
-  {selectedPreset}
+ {selectedPreset === "Custom" && buttonDateRange?.from
+  ? formatDateRangeLabel(buttonDateRange)
+  : selectedPreset}
 </span>
         </button>
 
@@ -582,12 +655,7 @@ case "This Month": {
     0
   );
 
-  endDate =
-    new Date(
-      today.getFullYear(),
-      today.getMonth() + 1,
-      0
-    );
+  endDate = new Date(today);
 
   endDate.setHours(
     23,
@@ -886,7 +954,7 @@ onClick={() => {
 <Calendar
   mode="range"
   numberOfMonths={2}
-  selected={dateRange}
+  selected={selectedDateRange}
   month={calendarMonth}
   onMonthChange={setCalendarMonth}
 

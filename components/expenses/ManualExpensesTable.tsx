@@ -911,20 +911,22 @@ label:
 {/* Date */}
 <div className="relative">
 
-  <DateRangePicker
-    selectedPreset={selectedPreset}
-    heightClass="h-[34px]"
-    onDateRangeChange={(
-      preset,
-      start,
-      end
-    ) => {
-      setSelectedPreset(preset);
-      setStartDate(start);
-      setEndDate(end);
-      setCurrentPage(1);
-    }}
-  />
+<DateRangePicker
+  selectedPreset={selectedPreset}
+  startDate={startDate}
+  endDate={endDate}
+  heightClass="h-[34px]"
+  onDateRangeChange={(
+    preset,
+    start,
+    end
+  ) => {
+    setSelectedPreset(preset);
+    setStartDate(start);
+    setEndDate(end);
+    setCurrentPage(1);
+  }}
+/>
 
 </div>
 </div>

@@ -430,14 +430,29 @@ const maxSymbolWinRate = Math.max(
   return (
     <section
       aria-label="Performance breakdown"
-      className="
-        box-border flex h-[432px] w-full flex-col
-        overflow-hidden rounded-[8px]
-        border border-white/[0.06]
-        bg-[#0b1220] text-slate-100
-        transition-colors duration-200
-        hover:border-white/[0.12]
-      "
+className="
+  box-border
+  flex
+  h-[432px]
+  w-full
+  flex-col
+  overflow-hidden
+  rounded-[8px]
+  border
+  border-white/[0.06]
+  bg-[#0b1220]
+  text-slate-100
+
+  transition-all
+  duration-300
+
+  hover:-translate-y-1
+  hover:border-white/[0.12]
+  hover:bg-[#0b0c1e]
+  hover:shadow-[0_12px_30px_rgba(0,0,0,0.35)]
+
+  motion-reduce:transition-none
+"
       style={{
         padding: "10px 11px 8px",
       }}

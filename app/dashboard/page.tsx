@@ -1482,6 +1482,8 @@ setImportedTrades([
   setSelectedAccount={setSelectedAccount}
   availableAccounts={availableAccounts}
 selectedPreset={selectedPreset}
+startDate={startDate}
+endDate={endDate}
 onDateRangeChange={(
   preset,
   start,

@@ -17,6 +17,9 @@ type DashboardHeaderProps = {
 
   selectedPreset: string;
 
+  startDate?: Date | null;
+  endDate?: Date | null;
+
   onDateRangeChange: (
     preset: string,
     start: Date | null,
@@ -42,6 +45,8 @@ export default function DashboardHeader({
   availableAccounts,
 
   selectedPreset,
+  startDate,
+  endDate,
   onDateRangeChange,
 
   totalTrades,
@@ -146,11 +151,13 @@ className="
         {/* DATE RANGE */}
 
         <div className="shrink-0">
-          <DateRangePicker
-            selectedPreset={selectedPreset}
-            onDateRangeChange={onDateRangeChange}
-            heightClass="h-[38px]"
-          />
+<DateRangePicker
+  selectedPreset={selectedPreset}
+  startDate={startDate}
+  endDate={endDate}
+  onDateRangeChange={onDateRangeChange}
+  heightClass="h-[38px]"
+/>
         </div>
       </div>
 
@@ -173,11 +180,12 @@ className="
 
         <label
           className="
-            flex
-            h-[38px]
-            w-[160px]
-            shrink-0
-            cursor-pointer
+flex
+h-[38px]
+w-[160px]
+shrink-0
+cursor-pointer
+group
             items-center
             justify-center
             gap-2
@@ -194,7 +202,16 @@ bg-[#0b1220]
             hover:bg-white/[0.05]
           "
         >
-          <Upload size={15} />
+         <Upload
+  size={15}
+  className="
+    transition-all
+    duration-200
+    ease-out
+    group-hover:-translate-y-0.5
+    group-hover:text-blue-300
+  "
+/>
 
           UPLOAD IBKR CSV
 
@@ -212,9 +229,10 @@ bg-[#0b1220]
           onClick={onSync}
           disabled={isSyncing}
           className="
-            flex
-            h-[38px]
-            w-[108px]
+          group
+          flex
+          h-[38px]
+          w-[108px]
             shrink-0
             items-center
             justify-center
@@ -234,9 +252,18 @@ bg-[#0b1220]
           "
         >
           <RefreshCw
-            size={15}
-            className={isSyncing ? "animate-spin" : ""}
-          />
+  size={15}
+  className={`
+    transition-all
+    duration-200
+    ease-out
+
+    group-hover:scale-110
+    group-hover:text-emerald-200
+
+    ${isSyncing ? "animate-spin" : ""}
+  `}
+/>
 
           {isSyncing ? "Syncing..." : "Sync IBKR"}
         </button>

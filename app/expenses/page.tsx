@@ -600,19 +600,15 @@ const businessCostAnalytics =
 
 <div className="relative z-[1000]">
 <ExpensesHeader
-  reportingCurrency={
-    reportingCurrency
-  }
-
-  selectedPreset={
-    selectedPreset
-  }
-
-onDateRangeChange={(
-  preset,
-  start,
-  end
-) => {
+  reportingCurrency={reportingCurrency}
+  selectedPreset={selectedPreset}
+  startDate={startDate}
+  endDate={endDate}
+  onDateRangeChange={(
+    preset,
+    start,
+    end
+  ) => {
 
   setSelectedPreset(
     preset

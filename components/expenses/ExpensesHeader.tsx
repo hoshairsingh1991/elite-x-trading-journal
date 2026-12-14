@@ -42,6 +42,9 @@ interface ExpensesHeaderProps {
 
   selectedPreset: string;
 
+  startDate?: Date | null;
+  endDate?: Date | null;
+
   onDateRangeChange: (
     preset: string,
     startDate: Date | null,
@@ -53,6 +56,8 @@ interface ExpensesHeaderProps {
 export default function ExpensesHeader({
   reportingCurrency,
   selectedPreset,
+  startDate,
+  endDate,
   onDateRangeChange,
   onExport,
 }: ExpensesHeaderProps) {
@@ -194,12 +199,10 @@ bg-[#0b0c1e]
 {/* ============================================= */}
 
 <DateRangePicker
-  selectedPreset={
-    selectedPreset
-  }
-  onDateRangeChange={
-    onDateRangeChange
-  }
+  selectedPreset={selectedPreset}
+  startDate={startDate}
+  endDate={endDate}
+  onDateRangeChange={onDateRangeChange}
 />
 
 {/* ============================================= */}

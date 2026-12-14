@@ -368,14 +368,22 @@ border-white/[0.06]
   variant="tradeHistory"
   heightClass="h-[40px]"
   preserveCustomRange
-  selectedPreset={
-    selectedDatePreset
+  selectedPreset={selectedDatePreset}
+  startDate={
+    fromDate
+      ? new Date(`${fromDate}T12:00:00`)
+      : null
   }
-        onDateRangeChange={(
-          preset,
-          startDate,
-          endDate
-        ) => {
+  endDate={
+    toDate
+      ? new Date(`${toDate}T12:00:00`)
+      : null
+  }
+  onDateRangeChange={(
+    preset,
+    startDate,
+    endDate
+  ) => {
 
           setSelectedDatePreset(
             preset

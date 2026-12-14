@@ -8,6 +8,8 @@ import { Plus, Settings2 } from "lucide-react";
 
 type CapitalHeaderProps = {
   selectedPreset: string;
+  startDate?: Date | null;
+  endDate?: Date | null;
   onDateRangeChange: (
     preset: string,
     start: Date | null,
@@ -19,6 +21,8 @@ type CapitalHeaderProps = {
 
 export default function CapitalHeader({
   selectedPreset,
+  startDate,
+  endDate,
   onDateRangeChange,
   onAddTransaction,
   onManageAccounts,
@@ -76,10 +80,12 @@ export default function CapitalHeader({
         "
       >
         <DateRangePicker
-          selectedPreset={selectedPreset}
-          onDateRangeChange={onDateRangeChange}
-          heightClass="h-[38px]"
-        />
+  selectedPreset={selectedPreset}
+  startDate={startDate}
+  endDate={endDate}
+  onDateRangeChange={onDateRangeChange}
+  heightClass="h-[38px]"
+/>
 
 <button
   type="button"
