@@ -232,7 +232,20 @@ className="
     <div className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#071427] bg-emerald-400" />
 
   </div>
-<ChevronDown
+
+  <span
+    className="
+      max-w-[160px]
+      truncate
+      text-[13px]
+      font-medium
+      text-zinc-200
+    "
+  >
+    {displayName}
+  </span>
+
+  <ChevronDown
   size={16}
   className={`
     text-slate-400
