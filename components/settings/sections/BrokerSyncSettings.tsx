@@ -9,7 +9,9 @@ import { supabase } from "@/lib/supabase";
 
 import BrokerSyncOverview from "@/components/settings/broker-sync/BrokerSyncOverview";
 
-import EditBrokerModal from "@/components/settings/broker-sync/EditBrokerModal";
+import EditBrokerModal, {
+  type BrokerConnectionTestResult,
+} from "@/components/settings/broker-sync/EditBrokerModal";
 
 import {
   Search,
@@ -169,6 +171,118 @@ const handleSyncNow = async () => {
     setIsSyncing(false);
   }
 
+};
+
+// =====================================
+// TEST BROKER CONNECTION
+// =====================================
+
+const handleTestConnection = async (
+  input: { flexToken?: string }
+): Promise<BrokerConnectionTestResult> => {
+  try {
+    // =====================================
+    // AUTHENTICATE USER
+    // =====================================
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session?.access_token) {
+      return {
+        success: false,
+        error: "Your session has expired. Please sign in again.",
+      };
+    }
+
+    // =====================================
+    // VALIDATE EDIT MODE
+    // =====================================
+
+    if (
+      modalMode === "edit" &&
+      !selectedBroker?.id
+    ) {
+      return {
+        success: false,
+        error: "No broker connection selected for testing.",
+      };
+    }
+
+    // =====================================
+    // BUILD TEST REQUEST
+    // =====================================
+
+    const requestBody = {
+      ...(modalMode === "edit"
+        ? { brokerId: selectedBroker.id }
+        : {}),
+
+      brokerAccountId: editBrokerAccountId.trim(),
+      queryId: editQueryId.trim(),
+
+      ...(input.flexToken
+        ? { flexToken: input.flexToken }
+        : {}),
+    };
+
+    // =====================================
+    // CALL DEDICATED TEST ENDPOINT
+    // =====================================
+
+    const response = await fetch(
+      "/api/broker-connections/test",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(requestBody),
+      }
+    );
+
+    // =====================================
+    // READ AND VALIDATE RESPONSE
+    // =====================================
+
+    const responseData: unknown =
+      await response.json().catch(() => null);
+
+    if (
+      !responseData ||
+      typeof responseData !== "object" ||
+      !("success" in responseData) ||
+      typeof responseData.success !== "boolean"
+    ) {
+      return {
+        success: false,
+        error: "The server returned an invalid connection-test response.",
+      };
+    }
+
+    const result =
+      responseData as BrokerConnectionTestResult;
+
+    if (!response.ok && result.success) {
+      return {
+        success: false,
+        error:
+          result.error ||
+          `Connection test failed with HTTP ${response.status}.`,
+        diagnostics: result.diagnostics,
+      };
+    }
+
+    return result;
+
+  } catch {
+    return {
+      success: false,
+      error: "Unable to reach the connection-test service. Please try again.",
+    };
+  }
 };
 
 // =====================================
@@ -1412,25 +1526,32 @@ className="
   isOpen={isEditModalOpen}
   modalMode={modalMode}
   brokerName={selectedBroker?.broker ?? null}
-
   isBrokerActive={selectedBroker?.is_active === true}
   lastSyncAt={selectedBroker?.last_sync_at ?? null}
 
   accountAlias={editAccountAlias}
   onAccountAliasChange={setEditAccountAlias}
+
   brokerAccountId={editBrokerAccountId}
   onBrokerAccountIdChange={setEditBrokerAccountId}
+
   queryId={editQueryId}
   onQueryIdChange={setEditQueryId}
+
   flexToken={editFlexToken}
   onFlexTokenChange={setEditFlexToken}
+
   showFlexToken={showFlexToken}
   onToggleFlexToken={handleToggleFlexToken}
+
+  onTestConnection={handleTestConnection}
+
   onClose={() => {
     setShowFlexToken(false);
     setEditFlexToken("");
     setIsEditModalOpen(false);
   }}
+
   onSave={handleSaveBroker}
 />
 

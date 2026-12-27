@@ -630,3 +630,4 @@ git commit -m "Polish user menu interactions and topbar layering"
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 git commit -m "Refactor settings and polish broker sync UI"ss
 git commit -m "Polish Broker Sync overview and add schedule display"
+git commit -m "Redesign broker connection management modal"

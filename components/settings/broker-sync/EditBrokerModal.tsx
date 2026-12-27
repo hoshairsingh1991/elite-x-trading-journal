@@ -26,6 +26,29 @@ import {
 
 import VendorIcon from "@/components/common/VendorIcon";
 
+type BrokerDiagnosticStatus =
+  | "passed"
+  | "failed"
+  | "not_verified";
+
+interface BrokerDiagnosticItem {
+  status: BrokerDiagnosticStatus;
+  message: string;
+}
+
+export interface BrokerConnectionTestResult {
+  success: boolean;
+  message?: string;
+  error?: string;
+
+  diagnostics?: {
+    flexToken: BrokerDiagnosticItem;
+    flexQuery: BrokerDiagnosticItem;
+    dataRetrieval: BrokerDiagnosticItem;
+    accountVerification?: BrokerDiagnosticItem;
+  };
+}
+
 interface EditBrokerModalProps {
   isOpen: boolean;
   modalMode: "add" | "edit";
@@ -48,6 +71,10 @@ interface EditBrokerModalProps {
 
   showFlexToken: boolean;
   onToggleFlexToken: () => Promise<void>;
+
+  onTestConnection: (input: {
+    flexToken?: string;
+  }) => Promise<BrokerConnectionTestResult>;
 
   onClose: () => void;
   onSave: () => Promise<void>;
@@ -72,6 +99,40 @@ function formatLastSyncAt(value: string | null): string {
   }).format(date);
 }
 
+function getDiagnosticStatusPresentation(
+  status?: BrokerDiagnosticStatus
+) {
+  switch (status) {
+    case "passed":
+      return {
+        label: "Passed",
+        className:
+          "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
+      };
+
+    case "failed":
+      return {
+        label: "Failed",
+        className:
+          "border-red-500/30 bg-red-500/10 text-red-400",
+      };
+
+    case "not_verified":
+      return {
+        label: "Not Verified",
+        className:
+          "border-amber-500/30 bg-amber-500/10 text-amber-400",
+      };
+
+    default:
+      return {
+        label: "Not Tested",
+        className:
+          "border-white/[0.10] bg-white/[0.04] text-slate-400",
+      };
+  }
+}
+
 export default function EditBrokerModal({
   isOpen,
   modalMode,
@@ -88,6 +149,7 @@ export default function EditBrokerModal({
   onFlexTokenChange,
   showFlexToken,
   onToggleFlexToken,
+  onTestConnection,
   onClose,
   onSave,
 }: EditBrokerModalProps) {
@@ -97,17 +159,62 @@ export default function EditBrokerModal({
 
   const [isSaving, setIsSaving] = useState(false);
 
+  const [
+  isTestingConnection,
+  setIsTestingConnection,
+] = useState(false);
+
+const [
+  connectionTestResult,
+  setConnectionTestResult,
+] = useState<BrokerConnectionTestResult | null>(null);
+
 const flexTokenInputRef = useRef<HTMLInputElement>(null);
+const testRequestIdRef = useRef(0);
 
 useEffect(() => {
+  // Invalidate any test started with the previous configuration.
+  testRequestIdRef.current += 1;
+
+  setConnectionTestResult(null);
+  setIsTestingConnection(false);
+
   if (!isOpen) {
     setIsTokenReplacementMode(false);
   }
-}, [isOpen]);
+
+}, [
+  isOpen,
+  modalMode,
+  brokerAccountId,
+  queryId,
+  flexToken,
+  isTokenReplacementMode,
+]);
 
   if (!isOpen) return null;
 
   const isEditMode = modalMode === "edit";
+
+  const flexTokenStatus =
+  getDiagnosticStatusPresentation(
+    connectionTestResult?.diagnostics?.flexToken.status
+  );
+
+const flexQueryStatus =
+  getDiagnosticStatusPresentation(
+    connectionTestResult?.diagnostics?.flexQuery.status
+  );
+
+const dataRetrievalStatus =
+  getDiagnosticStatusPresentation(
+    connectionTestResult?.diagnostics?.dataRetrieval.status
+  );
+
+  const accountVerificationStatus =
+  getDiagnosticStatusPresentation(
+    connectionTestResult?.diagnostics?.accountVerification?.status
+  );
 
   const handleSave = async () => {
   if (isSaving) return;
@@ -123,12 +230,87 @@ useEffect(() => {
   }
 };
 
-  const normalizedBroker = brokerName?.trim() || "IBKR";
+// =============================================
+// TEST BROKER CONNECTION
+// =============================================
 
-  const displayBrokerName =
-    normalizedBroker.toUpperCase() === "IBKR"
-      ? "Interactive Brokers (IBKR)"
-      : normalizedBroker;
+const handleTestConnection = async () => {
+  if (isTestingConnection || isSaving) return;
+
+  // =========================================
+  // DETERMINE TOKEN SOURCE
+  // =========================================
+
+  const shouldSendToken =
+    !isEditMode || isTokenReplacementMode;
+
+  const suppliedToken = flexToken.trim();
+
+  // =========================================
+  // VALIDATE NEW TOKEN
+  // =========================================
+
+  if (shouldSendToken && !suppliedToken) {
+    setConnectionTestResult({
+      success: false,
+      error: "Enter your Flex Web Service token before testing.",
+    });
+
+    return;
+  }
+
+  // =========================================
+  // START CONNECTION TEST
+  // =========================================
+
+  const requestId = ++testRequestIdRef.current;
+
+  setIsTestingConnection(true);
+  setConnectionTestResult(null);
+
+  try {
+    const result = await onTestConnection(
+      shouldSendToken
+        ? { flexToken: suppliedToken }
+        : {}
+    );
+
+    // Ignore results from an outdated configuration.
+    if (testRequestIdRef.current !== requestId) {
+      return;
+    }
+
+    setConnectionTestResult(result);
+
+  } catch {
+    // Ignore errors from an outdated configuration.
+    if (testRequestIdRef.current !== requestId) {
+      return;
+    }
+
+    setConnectionTestResult({
+      success: false,
+      error: "Unable to complete the IBKR connection test.",
+    });
+
+  } finally {
+    // Only the latest request can update the loading state.
+    if (testRequestIdRef.current === requestId) {
+      setIsTestingConnection(false);
+    }
+  }
+};
+
+// =============================================
+// BROKER DISPLAY
+// =============================================
+
+const normalizedBroker = brokerName?.trim() || "IBKR";
+
+const displayBrokerName =
+  normalizedBroker.toUpperCase() === "IBKR"
+    ? "Interactive Brokers (IBKR)"
+    : normalizedBroker;
 
   const inputClassName = `
     h-[38px]
@@ -981,22 +1163,20 @@ className="
 
 <span
   style={{ padding: "6px 12px" }}
-  className="
+  className={`
     shrink-0
     inline-flex
     items-center
     justify-center
     rounded-[8px]
     border
-    border-white/[0.10]
-    bg-white/[0.04]
     text-[10px]
     font-semibold
-    text-slate-400
     whitespace-nowrap
-  "
+    ${flexTokenStatus.className}
+  `}
 >
-  Not Tested
+  {flexTokenStatus.label}
 </span>
                   </div>
 
@@ -1040,22 +1220,20 @@ className="
 
 <span
   style={{ padding: "6px 12px" }}
-  className="
+  className={`
     shrink-0
     inline-flex
     items-center
     justify-center
     rounded-[8px]
     border
-    border-white/[0.10]
-    bg-white/[0.04]
     text-[10px]
     font-semibold
-    text-slate-400
     whitespace-nowrap
-  "
+    ${flexQueryStatus.className}
+  `}
 >
-  Not Tested
+  {flexQueryStatus.label}
 </span>
                   </div>
 
@@ -1099,22 +1277,20 @@ className="
 
 <span
   style={{ padding: "6px 12px" }}
-  className="
+  className={`
     shrink-0
     inline-flex
     items-center
     justify-center
     rounded-[8px]
     border
-    border-white/[0.10]
-    bg-white/[0.04]
     text-[10px]
     font-semibold
-    text-slate-400
     whitespace-nowrap
-  "
+    ${dataRetrievalStatus.className}
+  `}
 >
-  Not Tested
+  {dataRetrievalStatus.label}
 </span>
                   </div>
 
@@ -1126,38 +1302,55 @@ className="
   }}
 />
 
-                  {/* TEST CONNECTION */}
+{/* ACCOUNT VERIFICATION STATUS */}
 
-                  <div className="mt-6">
-                    <button
-                      type="button"
-                      disabled
-                      title="Connection diagnostics will be enabled in the next implementation stage."
-                      className="
-                        flex
-                        h-[40px]
-                        w-full
-                        cursor-not-allowed
-                        items-center
-                        justify-center
-                        gap-2.5
-                        rounded-[8px]
-                        border
-                        border-blue-400/20
-                        bg-blue-600
-                        text-[14px]
-                        font-semibold
-                        text-white/80
-                        opacity-70
-                      "
-                    >
-                      <Play
-                        size={18}
-                        fill="currentColor"
-                      />
+<div
+  className="
+    mt-3
+    flex
+    items-center
+    gap-3
+    rounded-[8px]
+    border
+    border-white/[0.09]
+    bg-[#101E30]
+  "
+  style={{ padding: "10px" }}
+>
+  <UserRound
+    size={27}
+    className="shrink-0 text-slate-400"
+  />
 
-                      Test Connection
-                    </button>
+  <div className="min-w-0 flex-1">
+    <p className="text-[13px] font-semibold text-white">
+      Account Verification
+    </p>
+
+    <p className="mt-1 text-[11px] text-slate-400">
+      {connectionTestResult?.diagnostics?.accountVerification?.message ??
+        "Verify the retrieved statement belongs to the configured broker account."}
+    </p>
+  </div>
+
+  <span
+    style={{ padding: "6px 12px" }}
+    className={`
+      shrink-0
+      inline-flex
+      items-center
+      justify-center
+      rounded-[8px]
+      border
+      text-[10px]
+      font-semibold
+      whitespace-nowrap
+      ${accountVerificationStatus.className}
+    `}
+  >
+    {accountVerificationStatus.label}
+  </span>
+</div>
 
 <div
   aria-hidden="true"
@@ -1167,19 +1360,63 @@ className="
   }}
 />
 
-                    <p className="mt-3 text-center text-[11px] leading-relaxed text-slate-400">
-                      Tests credentials and the Flex Query without importing
-                      executions or modifying trading data.
-                    </p>
+{/* TEST CONNECTION */}
+
+<div className="mt-6">
+  <button
+    type="button"
+    onClick={() => void handleTestConnection()}
+    disabled={isTestingConnection || isSaving}
+    aria-busy={isTestingConnection}
+    className="
+      flex
+      h-[40px]
+      w-full
+      cursor-pointer
+      items-center
+      justify-center
+      gap-2.5
+      rounded-[8px]
+      border
+      border-blue-400/20
+      bg-blue-600
+      text-[14px]
+      font-semibold
+      text-white
+      transition-opacity
+      hover:bg-blue-500
+      disabled:cursor-not-allowed
+      disabled:opacity-70
+    "
+  >
+    {isTestingConnection ? (
+      <LoaderCircle
+        size={18}
+        className="animate-spin"
+      />
+    ) : (
+      <Play
+        size={18}
+        fill="currentColor"
+      />
+    )}
+
+    {isTestingConnection
+      ? "Testing Connection..."
+      : "Test Connection"}
+  </button>
+
+<div
+  aria-hidden="true"
+  style={{
+    height: "10px",
+    flexShrink: 0,
+  }}
+/>
+
                   </div>
 
-<div
-  aria-hidden="true"
-  style={{
-    height: "10px",
-    flexShrink: 0,
-  }}
-/>
+
 
                   {/* DIAGNOSTIC INFORMATION */}
 
@@ -1206,11 +1443,17 @@ className="
                         className="mt-0.5 shrink-0 text-blue-400"
                       />
 
-                      <p className="text-[11px] leading-relaxed text-slate-400">
-                        Connection diagnostics will display verified results
-                        after the test workflow is implemented. Opening this
-                        window does not run a connection test.
-                      </p>
+<p className="text-[11px] leading-relaxed text-slate-400">
+  {connectionTestResult ? (
+    connectionTestResult.error ||
+    connectionTestResult.message ||
+    (connectionTestResult.success
+      ? "IBKR connection test completed successfully."
+      : "IBKR connection test failed. Review the diagnostic statuses above.")
+  ) : (
+    "Run Test Connection to verify your IBKR credentials, Flex Query, and statement data retrieval. No executions are imported and no trading data is modified."
+  )}
+</p>
                     </div>
                   </div>
                 </div>
