@@ -1,15 +1,18 @@
 "use client";
 
 import type { LucideIcon } from "lucide-react";
+
+import { useEffect, useState } from "react";
+
 import {
   CalendarDays,
   CheckCircle2,
   Clock3,
+  Landmark,
   Link2,
   RefreshCw,
 } from "lucide-react";
 
-import VendorIcon from "@/components/common/VendorIcon";
 
 type BrokerConnectionSummary = {
   broker: string | null;
@@ -31,6 +34,9 @@ interface SummaryCardProps {
   value: string;
   icon: LucideIcon;
   tone: SummaryTone;
+  description?: string;
+  footer?: string;
+  titleValueGap?: boolean;
 }
 
 const toneStyles: Record<
@@ -122,7 +128,11 @@ function SummaryCard({
   value,
   icon: Icon,
   tone,
+  description,
+  footer,
+  titleValueGap,
 }: SummaryCardProps) {
+
   const style = toneStyles[tone];
 
 return (
@@ -159,7 +169,11 @@ return (
         />
       </div>
 
-      <div className="min-w-0">
+      <div
+  className={`min-w-0 ${
+    titleValueGap ? "flex flex-col gap-1" : ""
+  }`}
+>
         <p className="text-[11px] font-medium text-slate-400">
           {title}
         </p>
@@ -175,6 +189,18 @@ return (
         >
           {value}
         </p>
+
+        {description && (
+          <p className="mt-0.5 text-[10px] text-slate-400">
+            {description}
+          </p>
+        )}
+
+        {footer && (
+          <p className="mt-1 text-[10px] text-slate-500">
+            {footer}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -185,22 +211,119 @@ export default function BrokerSyncOverview({
   isSyncing,
   onSyncNow,
 }: BrokerSyncOverviewProps) {
+
+  const [nextSyncWindow, setNextSyncWindow] = useState<{
+    windowStart: string;
+    windowEnd: string;
+  } | null>(null);
+
+  const [scheduleError, setScheduleError] = useState(false);
+  const [isScheduleLoading, setIsScheduleLoading] = useState(true);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadSchedule = async () => {
+      try {
+        const response = await fetch("/api/cron/schedule", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Failed to load automatic sync schedule.");
+        }
+
+        const data: unknown = await response.json();
+
+        if (
+          typeof data !== "object" ||
+          data === null ||
+          !("windowStart" in data) ||
+          !("windowEnd" in data) ||
+          typeof data.windowStart !== "string" ||
+          typeof data.windowEnd !== "string" ||
+          !Number.isFinite(Date.parse(data.windowStart)) ||
+          !Number.isFinite(Date.parse(data.windowEnd))
+        ) {
+          throw new Error("Invalid automatic sync schedule response.");
+        }
+
+        if (isActive) {
+          setNextSyncWindow({
+            windowStart: data.windowStart,
+            windowEnd: data.windowEnd,
+          });
+
+          setScheduleError(false);
+        }
+      } catch (error) {
+        if (isActive) {
+          console.error("FAILED TO LOAD SYNC SCHEDULE:", error);
+          setNextSyncWindow(null);
+          setScheduleError(true);
+        }
+      } finally {
+        if (isActive) {
+          setIsScheduleLoading(false);
+        }
+      }
+    };
+
+    void loadSchedule();
+
+    const intervalId = window.setInterval(() => {
+      void loadSchedule();
+    }, 60_000);
+
+    return () => {
+      isActive = false;
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  function formatSyncWindow(
+  windowStart: string,
+  windowEnd: string
+) {
+  const start = new Date(windowStart);
+  const end = new Date(windowEnd);
+
+  const timeFormatter = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/Toronto",
+  });
+
+  const startFormatted = timeFormatter.format(start);
+  const endFormatted = timeFormatter.format(end);
+
+  const [startClock, startPeriod] = startFormatted.split(" ");
+  const [endClock, endPeriod] = endFormatted.split(" ");
+
+  const timeLabel =
+    startPeriod === endPeriod
+      ? `${startClock}–${endClock} ${endPeriod}`
+      : `${startFormatted}–${endFormatted}`;
+
+  const dateLabel = new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/Toronto",
+  }).format(start);
+
+  return {
+    timeLabel,
+    dateLabel,
+  };
+}
+
   const activeConnections = connections.filter(
     (connection) => connection.is_active === true
   );
 
   const connectedCount = activeConnections.length;
 
-  const brokerNames = Array.from(
-    new Set(
-      connections
-        .map((connection) => connection.broker?.trim())
-        .filter((broker): broker is string => Boolean(broker))
-    )
-  );
-
-  const singleBroker =
-    brokerNames.length === 1 ? brokerNames[0] : null;
 
   const hasSyncErrors = activeConnections.some(
     (connection) => connection.last_sync_status === "error"
@@ -228,11 +351,18 @@ export default function BrokerSyncOverview({
     }
   }
 
-  const lastSyncAt = getLatestSync(connections);
+
   const lastSuccessfulSyncAt = getLatestSync(
     connections,
     true
   );
+
+const nextSyncDisplay = nextSyncWindow
+  ? formatSyncWindow(
+      nextSyncWindow.windowStart,
+      nextSyncWindow.windowEnd
+    )
+  : null;
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -274,14 +404,7 @@ export default function BrokerSyncOverview({
               bg-black/30
             "
           >
-            {singleBroker ? (
-              <VendorIcon
-                vendor={singleBroker}
-                size="lg"
-              />
-            ) : (
-              <Link2 className="h-7 w-7 text-blue-400" />
-            )}
+<Landmark className="h-7 w-7 text-blue-400" strokeWidth={1.8} />
           </div>
 
           <div className="min-w-0">
@@ -335,21 +458,7 @@ export default function BrokerSyncOverview({
 
          <div className="relative left-[-14px] hidden h-8 w-px bg-white/10 md:block" />
 
-          {/* LAST SYNC */}
 
-          <div className="relative left-[-16px] flex items-center gap-3">
-            <CalendarDays className="h-[19px] w-[19px] shrink-0 text-slate-400" />
-
-            <div>
-              <p className="text-[10px] text-slate-400">
-                Last Sync (All)
-              </p>
-
-              <p className="whitespace-nowrap text-[12px] font-semibold text-white">
-                {formatDateTime(lastSyncAt)}
-              </p>
-            </div>
-          </div>
 
           {/* SYNC BUTTON */}
 
@@ -396,33 +505,49 @@ export default function BrokerSyncOverview({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
 
-        <SummaryCard
-          title="Connected Accounts"
-          value={String(connectedCount)}
-          icon={Link2}
-          tone="blue"
-        />
+<SummaryCard
+  title="Connected Accounts"
+  value={String(connectedCount)}
+  icon={Link2}
+  tone="blue"
+  titleValueGap
+/>
 
-        <SummaryCard
-          title="Sync Status"
-          value={syncStatus}
-          icon={RefreshCw}
-          tone={syncTone}
-        />
+<SummaryCard
+  title="Sync Status"
+  value={syncStatus}
+  icon={RefreshCw}
+  tone={syncTone}
+  titleValueGap
+/>
 
-        <SummaryCard
-          title="Next Sync"
-          value="Manual Only"
-          icon={Clock3}
-          tone="cyan"
-        />
+<SummaryCard
+  title="Next Auto Sync"
+  value={
+    isScheduleLoading
+      ? "Loading..."
+      : scheduleError || !nextSyncDisplay
+        ? "Unavailable"
+        : nextSyncDisplay.timeLabel
+  }
+  icon={Clock3}
+  tone="cyan"
+description={
+  isScheduleLoading
+    ? "Checking schedule..."
+    : scheduleError || !nextSyncDisplay
+      ? "Automatic schedule unavailable"
+      : `${nextSyncDisplay.dateLabel} · ET · Scheduled window`
+}
+/>
 
-        <SummaryCard
-          title="Last Successful Sync"
-          value={formatDateTime(lastSuccessfulSyncAt)}
-          icon={CalendarDays}
-          tone="violet"
-        />
+<SummaryCard
+  title="Last Successful Sync"
+  value={formatDateTime(lastSuccessfulSyncAt)}
+  icon={CalendarDays}
+  tone="violet"
+  titleValueGap
+/>
 
       </div>
     </div>

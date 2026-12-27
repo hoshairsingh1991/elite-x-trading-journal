@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import VendorIcon from "@/components/common/VendorIcon";
 
 export default function BrokerSyncSettings() {
 
@@ -76,6 +77,28 @@ const [
   brokerSearchQuery,
   setBrokerSearchQuery,
 ] = useState("");
+
+const [viewportSize, setViewportSize] = useState<{
+  width: number;
+  height: number;
+} | null>(null);
+
+useEffect(() => {
+  const updateViewportSize = () => {
+    setViewportSize({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+  };
+
+  updateViewportSize();
+
+  window.addEventListener("resize", updateViewportSize);
+
+  return () => {
+    window.removeEventListener("resize", updateViewportSize);
+  };
+}, []);
 
 // =====================================
 // SYNC ALL BROKERS
@@ -425,6 +448,8 @@ setIsEditModalOpen(
   }}
 />
 
+
+
         {/* ===================================== */}
         {/* PREMIUM CONTENT CARD */}
         {/* ===================================== */}
@@ -695,17 +720,18 @@ return (
     "
   >
 
-        {/* BROKER */}
+{/* BROKER */}
 
-        <div
-          className="
-            text-center
-            text-[14px]
-            font-semibold
-          "
-        >
-          {connection.broker}
-        </div>
+<div className="flex items-center justify-center gap-2">
+  <VendorIcon
+    vendor={connection.broker ?? ""}
+    size="sm"
+  />
+
+  <span className="text-[14px] font-semibold text-white">
+    {connection.broker}
+  </span>
+</div>
 
 {/* ACCOUNT ALIAS */}
 
@@ -775,14 +801,15 @@ return (
 
 <div className="flex justify-center">
   <div
-    style={{
-      display: "flex",
-      alignItems: "center",
-      gap: "9px",
-      width: "145px",
-      padding: "5px 10px",
-      borderRadius: "8px",
-    }}
+style={{
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "9px",
+  width: "145px",
+  padding: "5px 10px",
+  borderRadius: "8px",
+}}
   >
 {/* SYNC STATUS INDICATOR */}
 
@@ -890,72 +917,62 @@ return (
 
         {/* ACTIONS */}
 
-        <div
-          className="
-            flex
-            items-center
-            justify-center
-            gap-3
-          "
-        >
-          {/* EDIT BUTTON */}
+<div className="relative flex w-full items-center justify-center">
 
-          <button
-            type="button"
-            onClick={() => {
-              setModalMode("edit");
-              setSelectedBroker(connection);
-              setEditAccountAlias(connection.account_alias || "");
-              setEditBrokerAccountId(connection.broker_account_id || "");
-              setEditQueryId(connection.flex_query_id || "");
-              setEditFlexToken("");
-              setIsEditModalOpen(true);
-            }}
-            className="
-              group/edit
-              inline-flex
-              items-center
-              gap-1.5
-              text-[12px]
-              font-medium
-              text-zinc-400
-              transition-colors
-              hover:text-white
-            "
-          >
-            <Pencil
-              size={14}
-              strokeWidth={1.8}
-              className="
-                transition-transform
-                duration-200
-                group-hover/edit:scale-110
-              "
-            />
+  {/* EDIT BUTTON */}
+  <button
+    type="button"
+    onClick={() => {
+      setModalMode("edit");
+      setSelectedBroker(connection);
+      setEditAccountAlias(connection.account_alias || "");
+      setEditBrokerAccountId(connection.broker_account_id || "");
+      setEditQueryId(connection.flex_query_id || "");
+      setEditFlexToken("");
+      setIsEditModalOpen(true);
+    }}
+    className="
+      group/edit
+      inline-flex
+      items-center
+      gap-1.5
+      text-[12px]
+      font-medium
+      text-zinc-400
+      transition-colors
+      hover:text-white
+    "
+  >
+    <Pencil
+      size={14}
+      strokeWidth={1.8}
+      className="transition-transform duration-200 group-hover/edit:scale-110"
+    />
+    Edit
+  </button>
 
-            Edit
-          </button>
+  {/* DELETE ICON */}
+  <span
+    aria-hidden="true"
+className="
+  absolute
+  right-10
+  inline-flex
+  items-center
+  justify-center
+  text-red-400
+  opacity-0
+  transition-all
+  duration-200
+  group-hover:opacity-100
+  hover:scale-110
+  hover:text-red-300
+"
+  >
+    <Trash2 size={16} strokeWidth={1.8} />
+  </span>
 
-          {/* DELETE ICON */}
-
-          <span
-            aria-hidden="true"
-            className="
-              inline-flex
-              items-center
-              justify-center
-              text-red-400
-              opacity-0
-              transition-all
-              duration-200
-              group-hover:opacity-100
-              hover:scale-110
-              hover:text-red-300
-            "
-          >
-            <Trash2 size={16} strokeWidth={1.8} />
-          </span>
-        </div>
+</div>
 
       </div>
 
@@ -1286,6 +1303,37 @@ return (
 
     </div>
 
+{/* LIVE SCREEN SIZE */}
+
+<div
+  className="flex justify-center"
+  style={{ paddingTop: "6px" }}
+>
+  <div
+    style={{
+      borderRadius: "8px",
+      padding: "6px 10px",
+    }}
+    className="
+      inline-flex
+      items-center
+      gap-3
+      border
+      border-white/[0.08]
+      bg-[#081321]
+    "
+  >
+    <span className="text-[10px] font-medium text-slate-400">
+      SCREEN SIZE
+    </span>
+
+    <span className="text-[13px] font-semibold tabular-nums text-white">
+      {viewportSize
+        ? `${viewportSize.width} × ${viewportSize.height}`
+        : "—"}
+    </span>
+  </div>
+</div>
 
 {isEditModalOpen && (
 
@@ -1779,7 +1827,7 @@ return (
 {/* INVISIBLE SPACER */}
 {/* ===================================== */}
 
-<div className="h-[15px]" />
+<div className="h-[10px]" />
 
       </div>
 

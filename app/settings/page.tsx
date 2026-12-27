@@ -33,7 +33,6 @@ export default function SettingsPage() {
       <main
 className="
   flex
-  h-[calc(100vh-40px)]
   min-w-0
   flex-1
   flex-col
@@ -64,13 +63,10 @@ className="
 
         <section
 className="
-  min-h-0
   min-w-0
-  flex-1
   overflow-x-hidden
-  overflow-y-auto
   px-8
-  pb-8
+  pb-3
   pt-6
 "
         >
