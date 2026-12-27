@@ -9,10 +9,9 @@ import { supabase } from "@/lib/supabase";
 
 import BrokerSyncOverview from "@/components/settings/broker-sync/BrokerSyncOverview";
 
+import EditBrokerModal from "@/components/settings/broker-sync/EditBrokerModal";
+
 import {
-  RefreshCw,
-  Eye,
-  EyeOff,
   Search,
   Pencil,
   Trash2,
@@ -347,6 +346,78 @@ setIsEditModalOpen(
 
 };
 
+// =====================================
+// TOGGLE FLEX TOKEN VISIBILITY
+// =====================================
+
+const handleToggleFlexToken = async () => {
+
+  // HIDE TOKEN
+
+  if (showFlexToken) {
+    setShowFlexToken(false);
+    return;
+  }
+
+  // ADD MODE
+
+  if (!selectedBroker) {
+    setShowFlexToken(true);
+    return;
+  }
+
+  // TOKEN ALREADY LOADED
+
+  if (editFlexToken) {
+    setShowFlexToken(true);
+    return;
+  }
+
+  // LOAD TOKEN SECURELY
+
+  try {
+    const {
+      data: {
+        session,
+      },
+    } = await supabase.auth.getSession();
+
+    if (!session?.access_token) {
+      console.error("NO AUTHENTICATED SESSION");
+      return;
+    }
+
+    const response = await fetch(
+      `/api/broker-connections/${selectedBroker.id}/token`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      console.error(
+        "FAILED TO LOAD FLEX TOKEN:",
+        data
+      );
+      return;
+    }
+
+    setEditFlexToken(data.flexToken || "");
+    setShowFlexToken(true);
+
+  } catch (error) {
+    console.error(
+      "FAILED TO LOAD FLEX TOKEN:",
+      error
+    );
+  }
+};
+
   // =====================================
   // LOAD BROKER CONNECTIONS
   // =====================================
@@ -570,15 +641,16 @@ setIsEditModalOpen(
 
 <button
   type="button"
-  onClick={() => {
-    setModalMode("add");
-    setSelectedBroker(null);
-    setEditAccountAlias("");
-    setEditQueryId("");
-    setEditFlexToken("");
-    setEditBrokerAccountId("");
-    setIsEditModalOpen(true);
-  }}
+onClick={() => {
+  setModalMode("add");
+  setSelectedBroker(null);
+  setEditAccountAlias("");
+  setEditQueryId("");
+  setEditFlexToken("");
+  setEditBrokerAccountId("");
+  setShowFlexToken(false);
+  setIsEditModalOpen(true);
+}}
   style={{
     borderRadius: "8px",
     padding: "8px 10px",
@@ -922,15 +994,16 @@ style={{
   {/* EDIT BUTTON */}
   <button
     type="button"
-    onClick={() => {
-      setModalMode("edit");
-      setSelectedBroker(connection);
-      setEditAccountAlias(connection.account_alias || "");
-      setEditBrokerAccountId(connection.broker_account_id || "");
-      setEditQueryId(connection.flex_query_id || "");
-      setEditFlexToken("");
-      setIsEditModalOpen(true);
-    }}
+onClick={() => {
+  setModalMode("edit");
+  setSelectedBroker(connection);
+  setEditAccountAlias(connection.account_alias || "");
+  setEditBrokerAccountId(connection.broker_account_id || "");
+  setEditQueryId(connection.flex_query_id || "");
+  setEditFlexToken("");
+  setShowFlexToken(false);
+  setIsEditModalOpen(true);
+}}
     className="
       group/edit
       inline-flex
@@ -1335,509 +1408,31 @@ className="
   </div>
 </div>
 
-{isEditModalOpen && (
+<EditBrokerModal
+  isOpen={isEditModalOpen}
+  modalMode={modalMode}
+  brokerName={selectedBroker?.broker ?? null}
 
-  <div
-    className="
-      fixed
-      inset-0
-      z-50
-      flex
-      items-center
-      justify-center
-      bg-black/70
-      backdrop-blur-sm
-    "
-  >
+  isBrokerActive={selectedBroker?.is_active === true}
+  lastSyncAt={selectedBroker?.last_sync_at ?? null}
 
-    <div
-      className="
-        w-[600px]
-        rounded-3xl
-        border
-        border-white/10
-        bg-[#0B1220]
-        shadow-2xl
-        p-10
-      "
-    >
-
-      {/* HEADER */}
-
-      <h2
-  className="
-    text-center
-    text-[28px]
-    font-semibold
-    text-white
-    mb-12
-  "
->
-        Edit Broker
-      </h2>
-
-      {/* FORM */}
-
-      <div
-  className="
-    relative
-    space-y-10
-  "
->
-
-
-        {/* BROKER */}
-
-        <div>
-
-         <label
-  className="
-    relative
-    left-[10px]
-    block
-    text-[20px]
-    font-medium
-    text-white
-    mb-3
-  "
->
-  Broker
-</label>
-
-          <div
-  className="
-    relative
-    left-[10px]
-    w-[95%]
-    rounded-xl
-    bg-[#050816]
-    border
-    border-white/10
-    py-4
-  "
->
-  <span
-    className="
-      relative
-      left-[10px]
-      text-white
-    "
-  >
-    {selectedBroker?.broker}
-  </span>
-</div>
-
-        </div>
-
-        {/* ===================================== */}
-    {/* INVISIBLE SPACER */}
-    {/* ===================================== */}
-
-    <div className="h-[12px]" />
-
-        {/* ACCOUNT ALIAS */}
-
-        <div>
-
-          <label
-            className="
-    relative
-    left-[10px]
-    block
-    text-[20px]
-    font-medium
-    text-white
-    mb-3
-            "
-          >
-            Account Alias
-          </label>
-
-          <input
-  value={editAccountAlias}
-  onChange={(e) =>
-    setEditAccountAlias(
-      e.target.value
-    )
-  }
-  className="
-    relative
-    left-[10px]
-    w-[95%]
-    rounded-xl
-    bg-[#050816]
-    border
-    border-white/10
-    px-4
-    py-4
-    text-white
-  "
+  accountAlias={editAccountAlias}
+  onAccountAliasChange={setEditAccountAlias}
+  brokerAccountId={editBrokerAccountId}
+  onBrokerAccountIdChange={setEditBrokerAccountId}
+  queryId={editQueryId}
+  onQueryIdChange={setEditQueryId}
+  flexToken={editFlexToken}
+  onFlexTokenChange={setEditFlexToken}
+  showFlexToken={showFlexToken}
+  onToggleFlexToken={handleToggleFlexToken}
+  onClose={() => {
+    setShowFlexToken(false);
+    setEditFlexToken("");
+    setIsEditModalOpen(false);
+  }}
+  onSave={handleSaveBroker}
 />
-
-
-      </div>
-
-{/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
-
-<div className="h-[12px]" />
-
-{/* BROKER ACCOUNT ID */}
-
-<div>
-
-  <label
-    className="
-      relative
-      left-[10px]
-      block
-      text-[20px]
-      font-medium
-      text-white
-      mb-3
-    "
-  >
-    Broker Account ID
-  </label>
-
-  <input
-    value={editBrokerAccountId}
-    onChange={(e) =>
-      setEditBrokerAccountId(
-        e.target.value
-      )
-    }
-    placeholder="e.g. U18458305"
-    className="
-      relative
-      left-[10px]
-      w-[95%]
-      rounded-xl
-      bg-[#050816]
-      border
-      border-white/10
-      px-4
-      py-4
-      text-white
-    "
-  />
-
-</div>
-
-{/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
-
-<div className="h-[12px]" />
-
-{/* QUERY ID */}
-
-<div>
-
-  <label
-    className="
-      relative
-      left-[10px]
-      block
-      text-[20px]
-      font-medium
-      text-white
-      mb-3
-    "
-  >
-    Query ID
-  </label>
-
-<input
-  value={editQueryId}
-  onChange={(e) =>
-    setEditQueryId(
-      e.target.value
-    )
-  }
-  className="
-    relative
-    left-[10px]
-    w-[95%]
-    rounded-xl
-    bg-[#050816]
-    border
-    border-white/10
-    pl-[30px]
-    py-4
-    text-white
-  "
-/>
-  
-
-</div>
-
-{/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
-
-<div className="h-[12px]" />
-
-{/* FLEX TOKEN */}
-
-<label
-  className="
-    relative
-    left-[10px]
-    block
-    text-[20px]
-    font-medium
-    text-white
-    mb-3
-  "
->
-  Flex Token
-</label>
-
-<div
-  className="
-    relative
-    left-[10px]
-    w-[95%]
-  "
->
-
-  <input
-    type={
-      showFlexToken
-        ? "text"
-        : "password"
-    }
-    value={editFlexToken}
-    placeholder={
-      modalMode === "edit"
-        ? "••••••••••••••••"
-        : ""
-    }
-    onChange={(e) =>
-      setEditFlexToken(
-        e.target.value
-      )
-    }
-    className="
-      w-full
-      rounded-xl
-      bg-[#050816]
-      border
-      border-white/10
-      px-4
-      py-4
-      pr-14
-      text-white
-      placeholder:text-slate-500
-    "
-  />
-
-  <button
-    type="button"
-    onClick={async () => {
-
-      // =====================================
-      // HIDE TOKEN
-      // =====================================
-
-      if (showFlexToken) {
-
-        setShowFlexToken(false);
-
-        return;
-      }
-
-      // =====================================
-      // ADD MODE
-      // =====================================
-
-      if (!selectedBroker) {
-
-        setShowFlexToken(true);
-
-        return;
-      }
-
-      // =====================================
-      // TOKEN ALREADY LOADED
-      // =====================================
-
-      if (editFlexToken) {
-
-        setShowFlexToken(true);
-
-        return;
-      }
-
-      // =====================================
-      // LOAD TOKEN SECURELY
-      // =====================================
-
-      try {
-
-        const {
-          data: {
-            session,
-          },
-        } =
-          await supabase.auth.getSession();
-
-        if (
-          !session?.access_token
-        ) {
-
-          console.error(
-            "NO AUTHENTICATED SESSION"
-          );
-
-          return;
-        }
-
-        const response =
-          await fetch(
-            `/api/broker-connections/${selectedBroker.id}/token`,
-            {
-              method: "GET",
-              headers: {
-                Authorization:
-                  `Bearer ${session.access_token}`,
-              },
-            }
-          );
-
-        const data =
-          await response.json();
-
-        if (
-          !response.ok ||
-          !data.success
-        ) {
-
-          console.error(
-            "FAILED TO LOAD FLEX TOKEN:",
-            data
-          );
-
-          return;
-        }
-
-        setEditFlexToken(
-          data.flexToken || ""
-        );
-
-        setShowFlexToken(true);
-
-      } catch (error) {
-
-        console.error(
-          "FAILED TO LOAD FLEX TOKEN:",
-          error
-        );
-
-      }
-
-    }}
-    className="
-      absolute
-      right-4
-      top-1/2
-      -translate-y-1/2
-      text-slate-400
-      hover:text-white
-      transition-colors
-    "
-    aria-label={
-      showFlexToken
-        ? "Hide Flex Token"
-        : "Show Flex Token"
-    }
-  >
-
-    {showFlexToken ? (
-      <EyeOff size={20} />
-    ) : (
-      <Eye size={20} />
-    )}
-
-  </button>
-
-</div>
-
-{/* ===================================== */}
-    {/* INVISIBLE SPACER */}
-    {/* ===================================== */}
-
-    <div className="h-[15px]" />
-
-      {/* BUTTONS */}
-
-     <div
-  className="
-    relative
-    right-[20px]
-    flex
-    justify-end
-    gap-4
-    mt-10
-  "
->
-
-        <button
-          onClick={() =>
-            setIsEditModalOpen(false)
-          }
-          className="
-          w-[80px]
-            px-5
-            py-3
-            rounded-xl
-            border
-            border-white/10
-            text-zinc-300
-            hover:text-white
-          "
-        >
-          Cancel
-        </button>
-
-        <button
-  onClick={handleSaveBroker}
-  className="
-    w-[120px]
-    px-5
-    py-3
-    rounded-xl
-    bg-blue-500
-    hover:bg-blue-400
-    text-white
-    font-semibold
-    transition-all
-  "
->
-  {modalMode === "add"
-  ? "Add Broker"
-  : "Save Changes"}
-</button>
-
-      </div>
-
-{/* ===================================== */}
-{/* INVISIBLE SPACER */}
-{/* ===================================== */}
-
-<div className="h-[10px]" />
-
-      </div>
-
-    </div>
-
-  </div>
-
-
-)}
-
 
 </>
 
