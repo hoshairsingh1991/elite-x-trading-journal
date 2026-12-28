@@ -1,32 +1,30 @@
-import {
-  supabaseAdmin,
-} from "@/lib/server/supabaseAdmin";
 
-import {
-  syncBroker,
-} from "@/lib/server/sync/syncBroker";
+import { supabaseAdmin } from "@/lib/server/supabaseAdmin";
 
-export async function syncUserBrokers(
-  userId: string
-) {
+import { syncBroker } from "@/lib/server/sync/syncBroker";
 
-  const {
-    data: brokers,
-    error,
-  } = await supabaseAdmin
+export async function syncUserBrokers(userId: string) {
+  if (!userId.trim()) {
+    throw new Error("User ID is required.");
+  }
+
+  const { data: brokers, error } = await supabaseAdmin
     .from("broker_connections")
-    .select("*")
-    .eq(
-      "user_id",
-      userId
-    )
-    .eq(
-      "is_active",
-      true
-    );
+    .select(`
+      id,
+      user_id,
+      broker,
+      account_alias,
+      broker_account_id,
+      flex_query_id,
+      flex_token,
+      connection_version
+    `)
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .is("deleted_at", null);
 
   if (error) {
-
     console.error(
       "FAILED TO LOAD USER BROKERS:",
       error
@@ -37,23 +35,12 @@ export async function syncUserBrokers(
 
   const results = [];
 
-  for (
-    const broker of brokers || []
-  ) {
-
+  for (const broker of brokers ?? []) {
     try {
+      const result = await syncBroker(broker);
 
-      const result =
-        await syncBroker(
-          broker
-        );
-
-      results.push(
-        result
-      );
-
+      results.push(result);
     } catch (error) {
-
       console.error(
         "BROKER SYNC FAILED:",
         broker.account_alias,
@@ -64,29 +51,19 @@ export async function syncUserBrokers(
       results.push({
         success: false,
         brokerId: broker.id,
-        brokerAccountId:
-          broker.broker_account_id,
-        accountAlias:
-          broker.account_alias,
+        brokerAccountId: broker.broker_account_id,
+        accountAlias: broker.account_alias,
         error:
           error instanceof Error
             ? error.message
             : "Broker sync failed",
       });
-
     }
 
-    // ==========================================
-    // IBKR FLEX RATE LIMIT PROTECTION
-    // ==========================================
-
-    await new Promise(
-      (resolve) =>
-        setTimeout(
-          resolve,
-          3000
-        )
-    );
+    // IBKR Flex rate-limit protection.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 3000);
+    });
   }
 
   return results;

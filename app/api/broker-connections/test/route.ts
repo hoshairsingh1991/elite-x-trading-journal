@@ -1,6 +1,6 @@
 import {
-  createClient,
-} from "@supabase/supabase-js";
+  authenticateRequest,
+} from "@/lib/server/auth/authenticateRequest";
 
 import {
   inspectFlexReport,
@@ -16,6 +16,109 @@ import {
 } from "@/lib/server/brokers/ibkr/fetchFlexStatement";
 
 export const runtime = "nodejs";
+
+const MAX_REQUEST_BODY_BYTES = 8 * 1024;
+
+type JsonBodyResult =
+  | {
+      ok: true;
+      value: unknown;
+    }
+  | {
+      ok: false;
+      reason: "too_large" | "invalid";
+    };
+
+async function readJsonBody(
+  request: Request
+): Promise<JsonBodyResult> {
+  const contentLength =
+    request.headers.get("content-length");
+
+  if (contentLength !== null) {
+    if (!/^\d+$/.test(contentLength)) {
+      return {
+        ok: false,
+        reason: "invalid",
+      };
+    }
+
+    if (Number(contentLength) > MAX_REQUEST_BODY_BYTES) {
+      return {
+        ok: false,
+        reason: "too_large",
+      };
+    }
+  }
+
+  if (!request.body) {
+    return {
+      ok: false,
+      reason: "invalid",
+    };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        break;
+      }
+
+      totalBytes += value.byteLength;
+
+      if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+
+        return {
+          ok: false,
+          reason: "too_large",
+        };
+      }
+
+      chunks.push(value);
+    }
+  } catch {
+    return {
+      ok: false,
+      reason: "invalid",
+    };
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    const decoded = new TextDecoder(
+      "utf-8",
+      { fatal: true }
+    ).decode(bytes);
+
+    return {
+      ok: true,
+      value: JSON.parse(decoded),
+    };
+  } catch {
+    return {
+      ok: false,
+      reason: "invalid",
+    };
+  }
+}
 
 // =================================================
 // RESPONSE HELPERS
@@ -48,104 +151,48 @@ export async function POST(
   try {
 
     // =========================================
-    // VALIDATE AUTHORIZATION HEADER
+    // AUTHENTICATE REQUEST
     // =========================================
 
-    const authHeader =
-      request.headers.get("authorization");
+    const auth =
+      await authenticateRequest(request);
 
-    const bearerMatch =
-      authHeader?.match(/^Bearer\s+(\S+)$/i);
-
-    if (!bearerMatch) {
-
+    if (!auth.ok) {
       return jsonResponse(
         {
           success: false,
-          error: "Unauthorized",
+          error: auth.error,
         },
-        401
+        auth.status
       );
-
-    }
-
-    const accessToken = bearerMatch[1];
-
-    const supabaseUrl =
-      process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-    const supabaseAnonKey =
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-    if (!supabaseUrl || !supabaseAnonKey) {
-
-      return jsonResponse(
-        {
-          success: false,
-          error: "Authentication service is unavailable.",
-        },
-        500
-      );
-
-    }
-
-    const supabase = createClient(
-      supabaseUrl,
-      supabaseAnonKey,
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-          detectSessionInUrl: false,
-        },
-      }
-    );
-
-    const {
-      data: {
-        user,
-      },
-      error: authError,
-    } = await supabase.auth.getUser(
-      accessToken
-    );
-
-    if (authError || !user) {
-
-      return jsonResponse(
-        {
-          success: false,
-          error: "Unauthorized",
-        },
-        401
-      );
-
     }
 
     // =========================================
     // VALIDATE REQUEST BODY
     // =========================================
 
-    let body: unknown;
+    const bodyResult = await readJsonBody(request);
 
-    try {
-      body = await request.json();
-    } catch {
+    if (!bodyResult.ok) {
       return jsonResponse(
         {
           success: false,
-          error: "Invalid request body.",
+          error:
+            bodyResult.reason === "too_large"
+              ? "Request body is too large."
+              : "Invalid request body.",
         },
-        400
+        bodyResult.reason === "too_large" ? 413 : 400
       );
     }
+
+    const body = bodyResult.value;
 
     if (
       !body ||
       typeof body !== "object" ||
       Array.isArray(body)
     ) {
-
       return jsonResponse(
         {
           success: false,
@@ -153,11 +200,32 @@ export async function POST(
         },
         400
       );
-
     }
 
     const input =
       body as Record<string, unknown>;
+
+          const allowedFields = new Set([
+      "brokerId",
+      "brokerAccountId",
+      "queryId",
+      "flexToken",
+    ]);
+
+    const hasUnexpectedFields =
+      Object.keys(input).some(
+        (field) => !allowedFields.has(field)
+      );
+
+    if (hasUnexpectedFields) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Invalid request fields.",
+        },
+        400
+      );
+    }
 
     const brokerId =
       typeof input.brokerId === "string"
@@ -187,10 +255,12 @@ const suppliedFlexToken =
 
     if (
       (
-        input.brokerId !== undefined &&
-        input.brokerId !== null &&
-        typeof input.brokerId !== "string"
-      ) ||
+  input.brokerId !== undefined &&
+  (
+    typeof input.brokerId !== "string" ||
+    !input.brokerId.trim()
+  )
+) ||
       (
         input.flexToken !== undefined &&
         typeof input.flexToken !== "string"
@@ -250,19 +320,20 @@ const suppliedFlexToken =
 
     }
 
-    if (
-      brokerId.length > 128
-    ) {
-
-      return jsonResponse(
-        {
-          success: false,
-          error: "Invalid broker connection ID.",
-        },
-        400
-      );
-
-    }
+if (
+  brokerId &&
+  !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    brokerId
+  )
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Invalid broker connection ID.",
+    },
+    400
+  );
+}
 
     if (
       suppliedFlexToken &&
@@ -292,6 +363,7 @@ const suppliedFlexToken =
 
       // -----------------------------------------
       // EDIT MODE: VERIFY BROKER OWNERSHIP
+      // AND CONNECTION LIFECYCLE
       // -----------------------------------------
 
       const {
@@ -300,20 +372,29 @@ const suppliedFlexToken =
       } = await supabaseAdmin
         .from("broker_connections")
         .select(
-          "id, user_id, flex_token"
+          "id, broker_account_id, is_active"
         )
-        .eq(
-          "id",
-          brokerId
-        )
-        .eq(
-          "user_id",
-          user.id
-        )
-        .single();
+        .eq("id", brokerId)
+        .eq("user_id", auth.userId)
+        .is("deleted_at", null)
+        .maybeSingle();
 
-      if (brokerError || !broker) {
+      if (brokerError) {
+        console.error(
+          "BROKER CONNECTION LOOKUP FAILED:",
+          brokerError.code
+        );
 
+        return jsonResponse(
+          {
+            success: false,
+            error: "Unable to verify broker connection.",
+          },
+          500
+        );
+      }
+
+      if (!broker) {
         return jsonResponse(
           {
             success: false,
@@ -321,17 +402,86 @@ const suppliedFlexToken =
           },
           404
         );
-
       }
 
-      // Use the saved credential only when a
-      // replacement token was not supplied.
+      // Broker account identity is immutable.
+      // Always verify it against the persisted record.
 
-    if (!hasSuppliedFlexToken) {
-  flexToken = broker.flex_token ?? "";
-}
+      if (
+        brokerAccountId !== broker.broker_account_id
+      ) {
+        return jsonResponse(
+          {
+            success: false,
+            error: "Broker account ID does not match the selected connection.",
+          },
+          400
+        );
+      }
 
+      // Use explicitly supplied replacement credentials
+      // when provided. This also permits testing new
+      // credentials for an inactive, non-archived account.
+
+      if (!hasSuppliedFlexToken) {
+
+        // Never retrieve stored credentials from
+        // an inactive connection.
+
+        if (broker.is_active !== true) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "Inactive broker connections cannot use stored credentials for testing.",
+            },
+            409
+          );
+        }
+
+        // Retrieve the saved token only while the
+        // connection remains active and non-archived.
+
+        const {
+          data: savedCredential,
+          error: credentialError,
+        } = await supabaseAdmin
+          .from("broker_connections")
+          .select("flex_token")
+          .eq("id", brokerId)
+          .eq("user_id", auth.userId)
+          .eq("is_active", true)
+          .is("deleted_at", null)
+          .maybeSingle();
+
+        if (credentialError) {
+          console.error(
+            "BROKER CREDENTIAL LOOKUP FAILED:",
+            credentialError.code
+          );
+
+          return jsonResponse(
+            {
+              success: false,
+              error: "Unable to retrieve broker credentials.",
+            },
+            500
+          );
+        }
+
+        if (!savedCredential) {
+          return jsonResponse(
+            {
+              success: false,
+              error: "Broker connection is no longer active.",
+            },
+            409
+          );
+        }
+
+        flexToken = savedCredential.flex_token ?? "";
+      }
     }
+
 
     // -----------------------------------------
     // ADD MODE OR MISSING SAVED TOKEN

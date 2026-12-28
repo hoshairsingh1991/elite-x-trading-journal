@@ -77,7 +77,9 @@ interface EditBrokerModalProps {
   }) => Promise<BrokerConnectionTestResult>;
 
   onClose: () => void;
-  onSave: () => Promise<void>;
+onSave: (options: {
+  replaceFlexToken: boolean;
+}) => Promise<void>;
 }
 
 function formatLastSyncAt(value: string | null): string {
@@ -158,6 +160,7 @@ export default function EditBrokerModal({
   useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [
   isTestingConnection,
@@ -192,6 +195,17 @@ useEffect(() => {
   isTokenReplacementMode,
 ]);
 
+useEffect(() => {
+  setSaveError(null);
+}, [
+  isOpen,
+  modalMode,
+  accountAlias,
+  brokerAccountId,
+  queryId,
+  flexToken,
+]);
+
   if (!isOpen) return null;
 
   const isEditMode = modalMode === "edit";
@@ -216,15 +230,37 @@ const dataRetrievalStatus =
     connectionTestResult?.diagnostics?.accountVerification?.status
   );
 
-  const handleSave = async () => {
-  if (isSaving) return;
+const handleSave = async () => {
+  if (isSaving || isTestingConnection) return;
+
+  const replaceFlexToken =
+    !isEditMode || isTokenReplacementMode;
+
+  if (replaceFlexToken && !flexToken.trim()) {
+    setSaveError(
+      "Enter a Flex token before saving."
+    );
+    return;
+  }
 
   setIsSaving(true);
+  setSaveError(null);
 
   try {
-    await onSave();
+    await onSave({
+      replaceFlexToken,
+    });
   } catch (error) {
-    console.error("FAILED TO SAVE BROKER CONNECTION:", error);
+    console.error(
+      "FAILED TO SAVE BROKER CONNECTION:",
+      error
+    );
+
+    setSaveError(
+      error instanceof Error
+        ? error.message
+        : "Unable to save the broker connection. Please try again."
+    );
   } finally {
     setIsSaving(false);
   }
@@ -405,9 +441,10 @@ style={{
           </h2>
 
           <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close modal"
+  type="button"
+  disabled={isSaving}
+  onClick={onClose}
+  aria-label="Close modal"
             className="
               flex
               h-9
@@ -679,18 +716,33 @@ style={{
       <span className="ml-1 text-red-400">*</span>
     </label>
 
-    <input
-      id="broker-account-id"
-      type="text"
-      autoComplete="off"
-      value={brokerAccountId}
-      onChange={(event) =>
-        onBrokerAccountIdChange(event.target.value)
-      }
-      placeholder="e.g. U18458305"
-      style={{ padding: "0 12px" }}
-      className={inputClassName}
-    />
+<input
+  id="broker-account-id"
+  type="text"
+  autoComplete="off"
+  value={brokerAccountId}
+  readOnly={isEditMode}
+  onChange={(event) =>
+    onBrokerAccountIdChange(event.target.value)
+  }
+  placeholder="e.g. U18458305"
+  title={
+    isEditMode
+      ? "Broker Account ID cannot be changed after creation."
+      : undefined
+  }
+  style={{
+    padding: "0 12px",
+    backgroundColor: isEditMode
+      ? "#0A1422"
+      : "#050C18",
+  }}
+  className={`${inputClassName} ${
+    isEditMode
+      ? "cursor-not-allowed text-slate-400"
+      : ""
+  }`}
+/>
   </div>
 
   {/* QUERY ID */}
@@ -1416,8 +1468,6 @@ className="
 
                   </div>
 
-
-
                   {/* DIAGNOSTIC INFORMATION */}
 
                   <div
@@ -1462,6 +1512,25 @@ className="
           </div>
         </div>
 
+
+{saveError && (
+  <div
+    role="alert"
+    aria-live="polite"
+    className="
+      shrink-0
+      border-t
+      border-red-500/20
+      bg-red-500/[0.05]
+    "
+    style={{ padding: "10px 22px" }}
+  >
+    <p className="text-[12px] font-medium text-red-400">
+      {saveError}
+    </p>
+  </div>
+)}
+
         {/* ================================================= */}
         {/* FOOTER */}
         {/* ================================================= */}
@@ -1493,6 +1562,7 @@ className="
           <div className="flex items-center justify-end gap-3">
 <button
   type="button"
+  disabled={isSaving}
   onClick={onClose}
   style={{ padding: "8px 20px" }}
   className="
@@ -1513,7 +1583,7 @@ className="
 
 <button
   type="button"
-  disabled={isSaving}
+  disabled={isSaving || isTestingConnection}
   onClick={() => {
     void handleSave();
   }}

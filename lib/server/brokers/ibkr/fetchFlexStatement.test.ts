@@ -544,7 +544,7 @@ it("rejects streamed oversized responses without Content-Length", async () => {
 
 });
 
-it("preserves IBKR ErrorMessage from GetStatement XML errors", async () => {
+it("does not expose raw IBKR ErrorMessage from GetStatement XML errors", async () => {
 
   const fetchMock = mockFetchResponses(
     createSendSuccess(),
@@ -563,7 +563,7 @@ it("preserves IBKR ErrorMessage from GetStatement XML errors", async () => {
     ibkrErrorCode: "1999",
     retryable: false,
     message:
-      "Statement generation failed due to query configuration.",
+  "IBKR returned an unexpected Flex Web Service error.",
   });
 
   expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -641,7 +641,7 @@ describe("fetchFlexStatement — network protection", () => {
 
 describe("fetchFlexStatement — IBKR error messages", () => {
 
-  it("preserves IBKR ErrorMessage for unknown error codes", async () => {
+  it("does not expose raw IBKR ErrorMessage for unknown error codes", async () => {
 
     const fetchMock = mockFetchResponses(
       createIbkrError(
@@ -657,7 +657,7 @@ describe("fetchFlexStatement — IBKR error messages", () => {
       stage: "send_request",
       ibkrErrorCode: "1999",
       message:
-        "Query configuration has unsupported fields.",
+  "IBKR returned an unexpected Flex Web Service error.",
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);

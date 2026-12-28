@@ -21,6 +21,8 @@ import {
 
 import VendorIcon from "@/components/common/VendorIcon";
 
+import { createPortal } from "react-dom";
+
 export default function BrokerSyncSettings() {
 
   const [
@@ -38,6 +40,21 @@ export default function BrokerSyncSettings() {
     selectedBroker,
     setSelectedBroker,
   ] = useState<any>(null);
+
+  const [
+  brokerToArchive,
+  setBrokerToArchive,
+] = useState<any>(null);
+
+const [
+  isArchiving,
+  setIsArchiving,
+] = useState(false);
+
+const [
+  archiveError,
+  setArchiveError,
+] = useState<string | null>(null);
 
   const [
   modalMode,
@@ -289,175 +306,303 @@ const handleTestConnection = async (
 // SAVE BROKER
 // =====================================
 
-const handleSaveBroker = async () => {
+
+const handleSaveBroker = async ({
+  replaceFlexToken,
+}: {
+  replaceFlexToken: boolean;
+}) => {
+  // =====================================
+  // AUTHENTICATE USER SESSION
+  // =====================================
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
+
+  if (sessionError || !session?.access_token) {
+    throw new Error(
+      "Your session has expired. Please sign in again."
+    );
+  }
+
+  const isAddMode = modalMode === "add";
+
+  if (!isAddMode && !selectedBroker?.id) {
+    throw new Error(
+      "No broker connection selected."
+    );
+  }
+
+  const accountAlias = editAccountAlias.trim();
+  const brokerAccountId = editBrokerAccountId.trim();
+  const flexQueryId = editQueryId.trim();
+  const newFlexToken = editFlexToken.trim();
 
   // =====================================
-  // ADD NEW BROKER
+  // VALIDATE FORM
   // =====================================
 
-  if (modalMode === "add") {
+  if (!accountAlias || !flexQueryId) {
+    throw new Error(
+      "Account alias and Flex Query ID are required."
+    );
+  }
 
-    const {
-      data: authData,
-    } = await supabase.auth.getUser();
+  if (isAddMode && !brokerAccountId) {
+    throw new Error(
+      "Broker Account ID is required."
+    );
+  }
 
-    const user =
-      authData.user;
+  if (replaceFlexToken && !newFlexToken) {
+    throw new Error(
+      "A Flex token is required."
+    );
+  }
 
-    if (!user) {
+  // =====================================
+  // BUILD REQUEST
+  // =====================================
 
-      console.error(
-        "NO AUTHENTICATED USER"
+  const endpoint = isAddMode
+    ? "/api/broker-connections"
+    : `/api/broker-connections/${selectedBroker.id}`;
+
+  const requestBody = isAddMode
+    ? {
+        accountAlias,
+        brokerAccountId,
+        flexQueryId,
+        flexToken: newFlexToken,
+      }
+    : {
+        accountAlias,
+        flexQueryId,
+        ...(replaceFlexToken
+          ? { flexToken: newFlexToken }
+          : {}),
+      };
+
+  // =====================================
+  // SAVE THROUGH SERVER API
+  // =====================================
+
+  const response = await fetch(endpoint, {
+    method: isAddMode ? "POST" : "PATCH",
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      "Content-Type": "application/json",
+    },
+    cache: "no-store",
+    body: JSON.stringify(requestBody),
+  });
+
+  const responseData: unknown =
+    await response.json().catch(() => null);
+
+  if (
+    !responseData ||
+    typeof responseData !== "object" ||
+    !("success" in responseData) ||
+    responseData.success !== true
+  ) {
+    const errorMessage =
+      responseData &&
+      typeof responseData === "object" &&
+      "error" in responseData &&
+      typeof responseData.error === "string"
+        ? responseData.error
+        : "Unable to save the broker connection.";
+
+    throw new Error(errorMessage);
+  }
+
+  // =====================================
+  // UPDATE LOCAL BROKER LIST
+  // =====================================
+
+  if (isAddMode) {
+    const responseId =
+      "brokerConnectionId" in responseData &&
+      typeof responseData.brokerConnectionId === "string"
+        ? responseData.brokerConnectionId
+        : null;
+
+    if (!responseId) {
+      throw new Error(
+        "The server did not return a valid broker connection ID."
       );
-
-      return;
     }
 
-    const {
-      data: newBroker,
-      error,
-    } = await supabase
-      .from("broker_connections")
+    const now = new Date().toISOString();
 
+    const optimisticBroker = {
+      id: responseId,
+      user_id: session.user.id,
+      broker: "IBKR",
+      account_alias: accountAlias,
+      broker_account_id: brokerAccountId,
+      flex_query_id: flexQueryId,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+      last_sync_at: null,
+      last_sync_status: null,
+      last_sync_error: null,
+      last_sync_execution_count: null,
+    };
 
-.insert({
-  user_id: user.id,
-
-  broker: "IBKR",
-
-  account_alias:
-    editAccountAlias.trim(),
-
-  broker_account_id:
-    editBrokerAccountId.trim(),
-
-  flex_query_id:
-    editQueryId.trim(),
-
-  flex_token:
-    editFlexToken.trim(),
-
-  is_active: true,
-})
-
-.select(`
-  id,
-  user_id,
-  broker,
-  account_alias,
-  broker_account_id,
-  flex_query_id,
-  is_active,
-  created_at,
-  updated_at,
-  last_sync_at,
-  last_sync_status,
-  last_sync_error,
-  last_sync_execution_count
-`)
-.single();
-
-   if (error) {
-
-  console.error(
-    "BROKER INSERT ERROR:",
-    error
-  );
-
-  return;
-}
-
-    setBrokerConnections([
-      ...brokerConnections,
-      newBroker,
+    setBrokerConnections((current) => [
+      ...current.filter(
+        (broker) => broker.id !== responseId
+      ),
+      optimisticBroker,
     ]);
 
-    setIsEditModalOpen(false);
+    // Retrieve the persisted row so restoration retains
+    // its existing historical sync metadata.
+    const {
+      data: savedBroker,
+      error: refreshError,
+    } = await supabase
+      .from("broker_connections")
+      .select(`
+        id,
+        user_id,
+        broker,
+        account_alias,
+        broker_account_id,
+        flex_query_id,
+        is_active,
+        created_at,
+        updated_at,
+        last_sync_at,
+        last_sync_status,
+        last_sync_error,
+        last_sync_execution_count
+      `)
+            .eq("id", responseId)
+      .is("deleted_at", null)
+      .maybeSingle();
 
+    if (!refreshError && savedBroker) {
+      setBrokerConnections((current) =>
+        current.map((broker) =>
+          broker.id === responseId
+            ? savedBroker
+            : broker
+        )
+      );
+    } else {
+      console.error(
+        "BROKER SAVED BUT REFRESH FAILED:",
+        refreshError
+      );
+    }
+  } else {
+    const brokerId = selectedBroker.id;
+
+    setBrokerConnections((current) =>
+      current.map((broker) =>
+        broker.id === brokerId
+          ? {
+              ...broker,
+              account_alias: accountAlias,
+              flex_query_id: flexQueryId,
+            }
+          : broker
+      )
+    );
+  }
+
+  // =====================================
+  // CLOSE AND CLEAR MODAL
+  // =====================================
+
+  setShowFlexToken(false);
+  setEditFlexToken("");
+  setIsEditModalOpen(false);
+
+};
+
+
+// =====================================
+// ARCHIVE BROKER CONNECTION
+// =====================================
+
+const handleArchiveBroker = async () => {
+  if (!brokerToArchive?.id || isArchiving) {
     return;
   }
 
-// =====================================
-// EDIT EXISTING BROKER
-// =====================================
+  setIsArchiving(true);
+  setArchiveError(null);
 
-if (!selectedBroker) {
-  return;
-}
+  try {
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
 
-const updatePayload: {
-  account_alias: string;
-  broker_account_id: string;
-  flex_query_id: string;
-  flex_token?: string;
-} = {
-  account_alias:
-    editAccountAlias.trim(),
+    if (sessionError || !session?.access_token) {
+      throw new Error(
+        "Your session has expired. Please sign in again."
+      );
+    }
 
-  broker_account_id:
-    editBrokerAccountId.trim(),
-
-  flex_query_id:
-    editQueryId.trim(),
-};
-
-const newFlexToken =
-  editFlexToken.trim();
-
-if (newFlexToken) {
-  updatePayload.flex_token =
-    newFlexToken;
-}
-
-const { error } =
-  await supabase
-    .from("broker_connections")
-    .update(updatePayload)
-    .eq(
-      "id",
-      selectedBroker.id
+    const response = await fetch(
+      `/api/broker-connections/${brokerToArchive.id}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        cache: "no-store",
+      }
     );
 
-if (error) {
+    const responseData: unknown =
+      await response.json().catch(() => null);
 
-  console.error(
-    "BROKER UPDATE ERROR:",
-    error
-  );
+    const isSuccessfulResponse =
+      responseData !== null &&
+      typeof responseData === "object" &&
+      "success" in responseData &&
+      responseData.success === true;
 
-  return;
-}
+    if (!response.ok || !isSuccessfulResponse) {
+      const errorMessage =
+        responseData !== null &&
+        typeof responseData === "object" &&
+        "error" in responseData &&
+        typeof responseData.error === "string"
+          ? responseData.error
+          : "Unable to archive the broker connection.";
 
-setBrokerConnections(
+      throw new Error(errorMessage);
+    }
 
-  brokerConnections.map(
-    (broker) =>
+    const archivedBrokerId = brokerToArchive.id;
 
-      broker.id ===
-      selectedBroker.id
+    setBrokerConnections((current) =>
+      current.filter(
+        (connection) => connection.id !== archivedBrokerId
+      )
+    );
 
-        ? {
-            ...broker,
-
-            account_alias:
-              editAccountAlias,
-
-            broker_account_id:
-              editBrokerAccountId,
-
-            flex_query_id:
-              editQueryId,
-          }
-
-        : broker
-  )
-
-);
-
-setIsEditModalOpen(
-  false
-);
-
+    setBrokerToArchive(null);
+    setArchiveError(null);
+  } catch (error) {
+    setArchiveError(
+      error instanceof Error
+        ? error.message
+        : "Unable to archive the broker connection."
+    );
+  } finally {
+    setIsArchiving(false);
+  }
 };
 
 // =====================================
@@ -532,53 +677,59 @@ const handleToggleFlexToken = async () => {
   }
 };
 
-  // =====================================
-  // LOAD BROKER CONNECTIONS
-  // =====================================
+// =====================================
+// LOAD BROKER CONNECTIONS
+// =====================================
 
-  useEffect(() => {
+useEffect(() => {
+  let isMounted = true;
 
-    const loadBrokerConnections =
-      async () => {
+  const loadBrokerConnections = async () => {
+    const {
+      data,
+      error,
+    } = await supabase
+      .from("broker_connections")
+      .select(`
+        id,
+        user_id,
+        broker,
+        account_alias,
+        broker_account_id,
+        flex_query_id,
+        is_active,
+        created_at,
+        updated_at,
+        last_sync_at,
+        last_sync_status,
+               last_sync_error,
+        last_sync_execution_count
+      `)
+      .is("deleted_at", null);
 
-        const {
-          data,
-          error,
-        } = await supabase
-          .from("broker_connections")
-          .select(`
-            id,
-            user_id,
-            broker,
-            account_alias,
-            broker_account_id,
-            flex_query_id,
-            is_active,
-            created_at,
-            updated_at,
-            last_sync_at,
-            last_sync_status,
-            last_sync_error,
-            last_sync_execution_count
-          `);
+    if (error) {
+      console.error(
+        "FAILED TO LOAD BROKER CONNECTIONS:",
+        error
+      );
+      return;
+    }
 
-        if (error) {
-          console.log("UPDATE ERROR");
-          console.log(error);
-          console.log(JSON.stringify(error, null, 2));
-          return;
-        }
+    if (isMounted) {
+      setBrokerConnections(data ?? []);
+    }
+  };
 
-        setBrokerConnections(data || []);
-      };
+  void loadBrokerConnections();
 
-    loadBrokerConnections();
+  return () => {
+    isMounted = false;
+  };
+}, []);
 
-  }, []);
-
-  // =====================================
-  // FILTER BROKER CONNECTIONS
-  // =====================================
+// =====================================
+// FILTER BROKER CONNECTIONS
+// =====================================
 
   const normalizedSearchQuery =
     brokerSearchQuery.trim().toLowerCase();
@@ -961,25 +1112,31 @@ return (
 
 <div className="flex justify-center">
   <div
-    className="
+    className={`
       inline-flex
       items-center
       gap-2
-      text-emerald-400
       text-[12px]
       font-medium
-    "
+      ${connection.is_active === true
+        ? "text-emerald-400"
+        : "text-slate-400"
+      }
+    `}
   >
     <div
-      className="
-        w-3
+      className={`
         h-3
+        w-3
         rounded-full
-        bg-green-700
-      "
+        ${connection.is_active === true
+          ? "bg-emerald-500"
+          : "bg-slate-600"
+        }
+      `}
     />
 
-    CONNECTED
+    {connection.is_active === true ? "ACTIVE" : "INACTIVE"}
   </div>
 </div>
 
@@ -1138,26 +1295,33 @@ onClick={() => {
     Edit
   </button>
 
-  {/* DELETE ICON */}
-  <span
-    aria-hidden="true"
-className="
-  absolute
-  right-10
-  inline-flex
-  items-center
-  justify-center
-  text-red-400
-  opacity-0
-  transition-all
-  duration-200
-  group-hover:opacity-100
-  hover:scale-110
-  hover:text-red-300
-"
-  >
-    <Trash2 size={16} strokeWidth={1.8} />
-  </span>
+{/* ARCHIVE BUTTON */}
+<button
+  type="button"
+  onClick={() => {
+    setBrokerToArchive(connection);
+    setArchiveError(null);
+  }}
+  aria-label={`Archive ${connection.account_alias || connection.broker_account_id}`}
+  className="
+    absolute
+    right-10
+    inline-flex
+    items-center
+    justify-center
+    text-red-400
+    opacity-0
+    transition-all
+    duration-200
+    group-hover:opacity-100
+    hover:scale-110
+    hover:text-red-300
+    focus-visible:opacity-100
+    focus-visible:outline-none
+  "
+>
+  <Trash2 size={16} strokeWidth={1.8} />
+</button>
 
 </div>
 
@@ -1554,6 +1718,258 @@ className="
 
   onSave={handleSaveBroker}
 />
+
+{/* ===================================== */}
+{/* ARCHIVE BROKER CONFIRMATION MODAL */}
+{/* ===================================== */}
+
+{brokerToArchive !== null &&
+  createPortal(
+    <div
+      className="
+        fixed
+        inset-0
+        z-[9999]
+        flex
+        items-center
+        justify-center
+        bg-black/75
+        p-4
+        backdrop-blur-[5px]
+      "
+      onClick={() => {
+        if (!isArchiving) {
+          setBrokerToArchive(null);
+          setArchiveError(null);
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="archive-broker-modal-title"
+        className="
+          w-full
+          max-w-[320px]
+          min-h-[220px]
+          rounded-[8px]
+          border
+          border-slate-700/70
+          bg-gradient-to-br
+          from-[#0d1625]
+          to-[#080e19]
+          p-6
+          shadow-[0_24px_80px_rgba(0,0,0,0.65)]
+          animate-in
+          fade-in
+          zoom-in-95
+          duration-200
+        "
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* CENTERED ARCHIVE ICON */}
+
+        <div className="flex justify-center">
+          <div
+            className="
+              relative
+              left-[0px]
+              top-[16px]
+              flex
+              h-[40px]
+              w-[40px]
+              items-center
+              justify-center
+              rounded-full
+              border
+              border-red-500/40
+              bg-red-500/[0.09]
+              text-red-400
+              shadow-[0_0_35px_rgba(239,68,68,0.10)]
+            "
+          >
+            <Trash2 size={24} strokeWidth={1.8} />
+          </div>
+        </div>
+
+        {/* CENTERED TITLE */}
+
+        <h3
+          id="archive-broker-modal-title"
+          className="
+            relative
+            left-[0px]
+            top-[30px]
+            mt-6
+            text-center
+            text-[20px]
+            font-semibold
+            tracking-tight
+            text-white
+          "
+        >
+          Archive this connection?
+        </h3>
+
+        {/* WARNING MESSAGE */}
+
+        <p
+          className="
+            relative
+            left-[0px]
+            top-[36px]
+            mx-auto
+            mt-4
+            max-w-[320px]
+            text-center
+            text-[13px]
+            leading-[22px]
+            text-slate-400
+          "
+        >
+          <span className="block font-medium text-slate-300">
+            {brokerToArchive.account_alias ||
+              brokerToArchive.broker_account_id ||
+              "Broker connection"}
+          </span>
+
+          Elite X will archive this connection and clear its
+          stored Flex token and Query ID.
+
+          <span className="mt-2 block">
+            Historical executions, trades, commissions, and
+            PnL will remain unchanged.
+          </span>
+
+          <span className="mt-2 block text-amber-400/90">
+            This does not revoke the token at Interactive
+            Brokers. Revoke it separately through IBKR.
+          </span>
+        </p>
+
+        {/* ERROR MESSAGE */}
+
+        {archiveError && (
+          <div
+            role="alert"
+            className="
+              relative
+              top-[40px]
+              mt-4
+              text-center
+              text-[12px]
+              leading-relaxed
+              text-red-400
+            "
+          >
+            {archiveError}
+          </div>
+        )}
+
+        {/* DIVIDER */}
+
+        <div
+          className="
+            relative
+            top-[44px]
+            mt-7
+            h-px
+            w-full
+            bg-gradient-to-r
+            from-transparent
+            via-slate-700/70
+            to-transparent
+          "
+        />
+
+        {/* ACTION BUTTONS */}
+
+        <div className="relative left-[30px] top-[56px] mt-6 flex gap-3 sm:gap-4">
+
+          {/* CANCEL BUTTON */}
+
+          <button
+            type="button"
+            onClick={() => {
+              setBrokerToArchive(null);
+              setArchiveError(null);
+            }}
+            disabled={isArchiving}
+            className="
+              flex
+              h-[36px]
+              w-[100px]
+              shrink-0
+              items-center
+              justify-center
+              rounded-[8px]
+              border
+              border-slate-700
+              bg-white/[0.02]
+              px-3
+              text-[12px]
+              font-medium
+              text-slate-300
+              transition-all
+              duration-200
+              hover:border-slate-500
+              hover:bg-white/[0.06]
+              hover:text-white
+              active:scale-[0.98]
+              disabled:cursor-not-allowed
+              disabled:opacity-50
+            "
+          >
+            Cancel
+          </button>
+
+          {/* ARCHIVE BUTTON */}
+
+          <button
+            type="button"
+            onClick={() => void handleArchiveBroker()}
+            disabled={isArchiving}
+            className="
+              flex
+              h-[36px]
+              w-[140px]
+              shrink-0
+              items-center
+              justify-center
+              gap-2
+              rounded-[8px]
+              border
+              border-red-400/30
+              bg-gradient-to-r
+              from-red-600
+              to-red-500
+              px-3
+              text-[12px]
+              font-semibold
+              text-white
+              shadow-[0_4px_18px_rgba(239,68,68,0.15)]
+              transition-all
+              duration-200
+              hover:from-red-500
+              hover:to-red-400
+              hover:shadow-[0_0_24px_rgba(239,68,68,0.25)]
+              active:scale-[0.98]
+              disabled:cursor-not-allowed
+              disabled:opacity-50
+            "
+          >
+            <Trash2 size={17} strokeWidth={1.9} />
+
+            {isArchiving
+              ? "Archiving..."
+              : "Archive account"}
+          </button>
+
+        </div>
+      </div>
+    </div>,
+    document.body
+  )}
 
 </>
 

@@ -28,6 +28,9 @@ export function inspectFlexReport(
   const normalizedCsv =
     csv.replace(/^\uFEFF/, "");
 
+  const normalizedExpectedAccountId =
+    expectedAccountId.trim().toUpperCase();
+
   // =============================================
   // EXTRACT CSV HEADERS INDEPENDENTLY
   // =============================================
@@ -49,7 +52,8 @@ export function inspectFlexReport(
   // STREAM EXECUTION ROWS
   // =============================================
 
-  const accountIds = new Set<string>();
+  let hasAccountId = false;
+  let hasMismatchedAccount = false;
 
   let hasParsingErrors =
     headerResult.errors.length > 0;
@@ -72,12 +76,25 @@ export function inspectFlexReport(
           ).trim();
 
         if (accountId) {
-          accountIds.add(accountId);
+
+          hasAccountId = true;
+
+          if (
+            accountId.toUpperCase() !==
+            normalizedExpectedAccountId
+          ) {
+            hasMismatchedAccount = true;
+          }
+
         }
 
       },
     }
   );
+
+  // =============================================
+  // VALIDATE CSV HEADERS
+  // =============================================
 
   const availableFields = new Set(
     headers.map(
@@ -155,7 +172,7 @@ export function inspectFlexReport(
   // VERIFY ACCOUNT IDENTITY
   // =============================================
 
-  if (accountIds.size === 0) {
+  if (!hasAccountId) {
 
     return {
       valid: true,
@@ -168,16 +185,7 @@ export function inspectFlexReport(
 
   }
 
-  const expected =
-    expectedAccountId.toUpperCase();
-
-  const mismatchedAccounts =
-    Array.from(accountIds).filter(
-      (accountId) =>
-        accountId.toUpperCase() !== expected
-    );
-
-  if (mismatchedAccounts.length > 0) {
+  if (hasMismatchedAccount) {
 
     return {
       valid: true,

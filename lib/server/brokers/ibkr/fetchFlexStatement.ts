@@ -432,16 +432,8 @@ function createIbkrError(
   // SELECT ERROR MESSAGE
   // =============================================
 
-  const mappedMessage =
-    getIbkrErrorMessage(errorCode);
-
-  const fallbackMessage =
-    "IBKR returned an unexpected Flex Web Service error.";
-
   const message =
-    mappedMessage !== fallbackMessage
-      ? mappedMessage
-      : ibkrMessage || fallbackMessage;
+    getIbkrErrorMessage(errorCode);
 
   // =============================================
   // RETURN STRUCTURED ERROR

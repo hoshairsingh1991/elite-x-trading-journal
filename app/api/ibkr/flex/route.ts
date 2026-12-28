@@ -1,6 +1,6 @@
 import {
   supabaseAdmin,
-} from "@/lib/supabaseAdmin";
+} from "@/lib/server/supabaseAdmin";
 
 function extractReferenceCode(
 xml: string

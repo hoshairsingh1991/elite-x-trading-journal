@@ -1,10 +1,40 @@
 import {
-  createClient,
-} from "@supabase/supabase-js";
+  authenticateRequest,
+} from "@/lib/server/auth/authenticateRequest";
 
 import {
   supabaseAdmin,
 } from "@/lib/server/supabaseAdmin";
+
+// =============================================
+// ROUTE CONFIGURATION
+// =============================================
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// =============================================
+// RESPONSE HELPER
+// =============================================
+
+function jsonResponse(
+  data: Record<string, unknown>,
+  status = 200
+): Response {
+  return Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store, max-age=0",
+      "Pragma": "no-cache",
+      "Expires": "0",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+// =============================================
+// GET FLEX TOKEN
+// =============================================
 
 export async function GET(
   request: Request,
@@ -13,166 +43,106 @@ export async function GET(
       brokerId: string;
     }>;
   }
-) {
+): Promise<Response> {
   try {
-
     // =========================================
-    // AUTHENTICATE USER
+    // AUTHENTICATE REQUEST
     // =========================================
 
-    const authHeader =
-      request.headers.get(
-        "authorization"
-      );
+    const auth =
+      await authenticateRequest(request);
 
-    if (!authHeader) {
-
-      return Response.json(
+    if (!auth.ok) {
+      return jsonResponse(
         {
           success: false,
-          error: "Unauthorized",
+          error: auth.error,
         },
-        {
-          status: 401,
-        }
+        auth.status
       );
-
-    }
-
-    const token =
-      authHeader.replace(
-        "Bearer ",
-        ""
-      );
-
-    const supabase =
-      createClient(
-        process.env
-          .NEXT_PUBLIC_SUPABASE_URL!,
-        process.env
-          .NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-    const {
-      data: {
-        user,
-      },
-      error: authError,
-    } =
-      await supabase.auth.getUser(
-        token
-      );
-
-    if (
-      authError ||
-      !user
-    ) {
-
-      return Response.json(
-        {
-          success: false,
-          error: "Unauthorized",
-        },
-        {
-          status: 401,
-        }
-      );
-
     }
 
     // =========================================
-    // GET BROKER ID FROM ROUTE
+    // VALIDATE BROKER ID
     // =========================================
 
-    const {
-      brokerId,
-    } = await context.params;
+    const { brokerId } = await context.params;
 
-    if (!brokerId) {
-
-      return Response.json(
-        {
-          success: false,
-          error:
-            "Broker ID is required",
-        },
-        {
-          status: 400,
-        }
+    const isValidUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        brokerId
       );
 
+    if (!isValidUuid) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Invalid broker connection ID.",
+        },
+        400
+      );
     }
 
     // =========================================
-    // LOAD ONLY THIS USER'S BROKER
+    // LOAD USER-OWNED BROKER CREDENTIAL
     // =========================================
 
     const {
       data: broker,
       error: brokerError,
-    } =
-      await supabaseAdmin
-        .from(
-          "broker_connections"
-        )
-        .select(
-          "id, user_id, flex_token"
-        )
-        .eq(
-          "id",
-          brokerId
-        )
-        .eq(
-          "user_id",
-          user.id
-        )
-        .single();
+    } = await supabaseAdmin
+      .from("broker_connections")
+      .select("flex_token")
+      .eq("id", brokerId)
+      .eq("user_id", auth.userId)
+      .is("deleted_at", null)
+      .maybeSingle();
 
-    if (
-      brokerError ||
-      !broker
-    ) {
-
-      return Response.json(
-        {
-          success: false,
-          error:
-            "Broker connection not found",
-        },
-        {
-          status: 404,
-        }
+    if (brokerError) {
+      console.error(
+        "FLEX TOKEN DATABASE LOOKUP FAILED:",
+        brokerError.code
       );
 
+      return jsonResponse(
+        {
+          success: false,
+          error: "Unable to retrieve Flex Token.",
+        },
+        500
+      );
+    }
+
+    if (!broker) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Broker connection not found.",
+        },
+        404
+      );
     }
 
     // =========================================
     // RETURN TOKEN
     // =========================================
 
-    return Response.json({
+    return jsonResponse({
       success: true,
-      flexToken:
-        broker.flex_token || "",
+      flexToken: broker.flex_token ?? "",
     });
 
-  } catch (error) {
-
+  } catch {
     console.error(
-      "FLEX TOKEN RETRIEVAL FAILED:",
-      error
+      "FLEX TOKEN RETRIEVAL FAILED."
     );
 
-    return Response.json(
+    return jsonResponse(
       {
         success: false,
-        error:
-          "Failed to retrieve Flex Token",
+        error: "Failed to retrieve Flex Token.",
       },
-      {
-        status: 500,
-      }
+      500
     );
-
   }
 }

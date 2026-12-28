@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => {
   const queryBuilder = {
     select: vi.fn(),
     eq: vi.fn(),
-    single: vi.fn(),
+    is: vi.fn(),
+    maybeSingle: vi.fn(),
     insert: vi.fn(),
     update: vi.fn(),
     upsert: vi.fn(),
@@ -22,17 +23,19 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
-    createClient: vi.fn(),
-    getUser: vi.fn(),
+    authenticateRequest: vi.fn(),
     fetchFlexStatement: vi.fn(),
     from: vi.fn(),
     queryBuilder,
   };
 });
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: mocks.createClient,
-}));
+vi.mock(
+  "@/lib/server/auth/authenticateRequest",
+  () => ({
+    authenticateRequest: mocks.authenticateRequest,
+  })
+);
 
 vi.mock("@/lib/server/supabaseAdmin", () => ({
   supabaseAdmin: {
@@ -81,9 +84,15 @@ const VALID_REQUEST_BODY = {
   queryId: "123456",
 };
 
+const BROKER_ID = "550e8400-e29b-41d4-a716-446655440000";
+
 const SAVED_BROKER = {
-  id: "broker-1",
-  user_id: "user-123",
+  id: BROKER_ID,
+  broker_account_id: "U1234567",
+  is_active: true,
+};
+
+const SAVED_BROKER_CREDENTIAL = {
   flex_token: "saved-flex-token",
 };
 function createExecutionCsv(
@@ -142,43 +151,47 @@ function createPostRequest(
 beforeEach(() => {
   vi.clearAllMocks();
 
-  process.env.NEXT_PUBLIC_SUPABASE_URL =
-    "https://supabase.test";
-
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY =
-    "test-anon-key";
-
-  mocks.createClient.mockReturnValue({
-    auth: {
-      getUser: mocks.getUser,
-    },
-  });
-
-  mocks.getUser.mockResolvedValue({
-    data: {
-      user: {
-        id: "user-123",
-      },
-    },
-    error: null,
+  mocks.authenticateRequest.mockResolvedValue({
+    ok: true,
+    userId: "user-123",
   });
 
   mocks.from.mockReturnValue(
     mocks.queryBuilder
   );
 
-  mocks.queryBuilder.select.mockReturnValue(
-    mocks.queryBuilder
-  );
+let selectedColumns = "";
+
+mocks.queryBuilder.select.mockImplementation(
+  (columns: string) => {
+    selectedColumns = columns;
+    return mocks.queryBuilder;
+  }
+);
 
   mocks.queryBuilder.eq.mockReturnValue(
     mocks.queryBuilder
   );
 
-  mocks.queryBuilder.single.mockResolvedValue({
-    data: SAVED_BROKER,
-    error: null,
-  });
+  mocks.queryBuilder.is.mockReturnValue(
+    mocks.queryBuilder
+  );
+
+mocks.queryBuilder.maybeSingle.mockImplementation(
+  async () => {
+    if (selectedColumns === "flex_token") {
+      return {
+        data: SAVED_BROKER_CREDENTIAL,
+        error: null,
+      };
+    }
+
+    return {
+      data: SAVED_BROKER,
+      error: null,
+    };
+  }
+);
 
   mocks.fetchFlexStatement.mockResolvedValue(
     HEADER_ONLY_CSV
@@ -195,27 +208,206 @@ describe("POST /api/broker-connections/test", () => {
   // AUTHENTICATION
   // =============================================
 
-  it("rejects requests without authentication", async () => {
+it("rejects requests without authentication", async () => {
+  mocks.authenticateRequest.mockResolvedValueOnce({
+    ok: false,
+    status: 401,
+    error: "Unauthorized",
+  });
 
+  const response = await POST(
+    createPostRequest(
+      undefined,
+      ""
+    )
+  );
+
+  const result = await response.json();
+
+  expect(response.status).toBe(401);
+  expect(result.success).toBe(false);
+  expect(result.error).toBe("Unauthorized");
+
+  expect(mocks.authenticateRequest).toHaveBeenCalledTimes(1);
+  expect(mocks.from).not.toHaveBeenCalled();
+  expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+});
+
+  // =============================================
+  // REQUEST BODY SIZE
+  // =============================================
+
+  it("rejects request bodies larger than 8 KB", async () => {
+    const oversizedBody =
+      " ".repeat(8 * 1024 + 1);
+
+    const request = new Request(
+      "http://localhost/api/broker-connections/test",
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-access-token",
+          "Content-Type": "application/json",
+        },
+        body: oversizedBody,
+      }
+    );
+
+    const response = await POST(request);
+    const result = await response.json();
+
+    expect(response.status).toBe(413);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      "Request body is too large."
+    );
+
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
+
+  // =============================================
+  // INVALID JSON
+  // =============================================
+
+  it("rejects malformed JSON request bodies", async () => {
+    const request = new Request(
+      "http://localhost/api/broker-connections/test",
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-access-token",
+          "Content-Type": "application/json",
+        },
+        body: '{"brokerAccountId":',
+      }
+    );
+
+    const response = await POST(request);
+    const result = await response.json();
+
+    expect(response.status).toBe(400);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Invalid request body.");
+
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
+
+  // =============================================
+  // UNEXPECTED REQUEST FIELDS
+  // =============================================
+
+  it("rejects unexpected request fields", async () => {
     const response = await POST(
-      createPostRequest(
-        undefined,
-        ""
-      )
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        unexpectedField: "not-allowed",
+      })
     );
 
     const result = await response.json();
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(400);
 
     expect(result.success).toBe(false);
+    expect(result.error).toBe("Invalid request fields.");
 
-    expect(result.error).toBe("Unauthorized");
-
-    expect(mocks.createClient).not.toHaveBeenCalled();
-
+    expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
 
+  // =============================================
+  // INVALID BROKER CONNECTION ID
+  // =============================================
+
+  it("rejects an invalid broker connection UUID", async () => {
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        brokerId: "not-a-valid-uuid",
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(400);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      "Invalid broker connection ID."
+    );
+
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
+
+  // =============================================
+  // INVALID FIELD TYPES
+  // =============================================
+
+  it("rejects non-string Flex token values", async () => {
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        flexToken: 12345,
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(400);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Invalid request fields.");
+
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
+
+  it("rejects an explicitly null broker connection ID", async () => {
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        brokerId: null,
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(400);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe("Invalid request fields.");
+
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
+
+  // =============================================
+  // EMPTY BROKER CONNECTION ID
+  // =============================================
+
+  it("rejects empty and whitespace-only broker connection IDs", async () => {
+    for (const brokerId of ["", "   "]) {
+      const response = await POST(
+        createPostRequest({
+          ...VALID_REQUEST_BODY,
+          brokerId,
+        })
+      );
+
+      const result = await response.json();
+
+      expect(response.status).toBe(400);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe("Invalid request fields.");
+    }
+
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
   });
 
   // =============================================
@@ -227,13 +419,13 @@ describe("POST /api/broker-connections/test", () => {
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
       })
     );
 
     const result = await response.json();
 
-    expect(response.status).toBe(200);
+expect(response.status).toBe(200);
 
     expect(result.success).toBe(true);
 
@@ -241,9 +433,15 @@ describe("POST /api/broker-connections/test", () => {
       "broker_connections"
     );
 
-    expect(mocks.queryBuilder.select).toHaveBeenCalledWith(
-      "id, user_id, flex_token"
-    );
+expect(mocks.queryBuilder.select).toHaveBeenNthCalledWith(
+  1,
+  "id, broker_account_id, is_active"
+);
+
+expect(mocks.queryBuilder.select).toHaveBeenNthCalledWith(
+  2,
+  "flex_token"
+);
 
     expect(mocks.fetchFlexStatement).toHaveBeenCalledWith({
       flex_token: "saved-flex-token",
@@ -270,7 +468,7 @@ describe("POST /api/broker-connections/test", () => {
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
         flexToken: "replacement-flex-token",
       })
     );
@@ -289,6 +487,31 @@ describe("POST /api/broker-connections/test", () => {
   });
 
   // =============================================
+  // ADD MODE
+  // =============================================
+
+  it("supports Add Mode when brokerId is omitted", async () => {
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        flexToken: "new-flex-token",
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(result.success).toBe(true);
+
+    expect(mocks.from).not.toHaveBeenCalled();
+
+    expect(mocks.fetchFlexStatement).toHaveBeenCalledWith({
+      flex_token: "new-flex-token",
+      flex_query_id: "123456",
+    });
+  });
+
+  // =============================================
   // EMPTY REPLACEMENT TOKEN
   // =============================================
 
@@ -297,7 +520,7 @@ describe("POST /api/broker-connections/test", () => {
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
         flexToken: "",
       })
     );
@@ -324,17 +547,15 @@ describe("POST /api/broker-connections/test", () => {
 
   it("rejects a broker connection that does not belong to the authenticated user", async () => {
 
-    mocks.queryBuilder.single.mockResolvedValueOnce({
-      data: null,
-      error: {
-        message: "No rows found",
-      },
-    });
+mocks.queryBuilder.maybeSingle.mockResolvedValueOnce({
+  data: null,
+  error: null,
+});
 
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
       })
     );
 
@@ -351,7 +572,7 @@ describe("POST /api/broker-connections/test", () => {
     expect(mocks.queryBuilder.eq).toHaveBeenNthCalledWith(
       1,
       "id",
-      "broker-1"
+      BROKER_ID
     );
 
     expect(mocks.queryBuilder.eq).toHaveBeenNthCalledWith(
@@ -362,6 +583,68 @@ describe("POST /api/broker-connections/test", () => {
 
     expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
 
+  });
+
+  // =============================================
+  // ARCHIVED BROKER CONNECTION
+  // =============================================
+
+  it("rejects archived broker connections", async () => {
+    mocks.queryBuilder.maybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: null,
+    });
+
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        brokerId: BROKER_ID,
+        flexToken: "replacement-flex-token",
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(404);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      "Broker connection not found."
+    );
+
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+  });
+
+    // =============================================
+  // INACTIVE BROKER CONNECTION
+  // =============================================
+
+  it("rejects saved-token testing for inactive broker connections", async () => {
+    mocks.queryBuilder.maybeSingle.mockResolvedValueOnce({
+      data: {
+        ...SAVED_BROKER,
+        is_active: false,
+      },
+      error: null,
+    });
+
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        brokerId: BROKER_ID,
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe(
+      "Inactive broker connections cannot use stored credentials for testing."
+    );
+
+    expect(mocks.fetchFlexStatement).not.toHaveBeenCalled();
+
+    expect(mocks.queryBuilder.select).toHaveBeenCalledTimes(1);
   });
 
   // =============================================
@@ -377,7 +660,7 @@ describe("POST /api/broker-connections/test", () => {
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
       })
     );
 
@@ -412,7 +695,7 @@ describe("POST /api/broker-connections/test", () => {
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
       })
     );
 
@@ -454,7 +737,7 @@ expect(mocks.queryBuilder.delete).not.toHaveBeenCalled();
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
       })
     );
 
@@ -501,11 +784,12 @@ expect(mocks.queryBuilder.delete).not.toHaveBeenCalled();
     const response = await POST(
       createPostRequest({
         ...VALID_REQUEST_BODY,
-        brokerId: "broker-1",
+        brokerId: BROKER_ID,
       })
     );
 
     const result = await response.json();
+
 
     expect(response.status).toBe(422);
     expect(result.success).toBe(false);
