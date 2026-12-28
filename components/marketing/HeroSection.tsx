@@ -147,37 +147,36 @@ export default function HeroSection() {
   {/* PRIMARY CTA                                      */}
   {/* ================================================= */}
 
-  <Link
-    href="/login"
-    className="
-      relative
-      left-[50px]
-      top-[-30px]
-      flex
-      h-[40px]
-      w-[180px]
-      items-center
-      justify-center
-      gap-2.5
-      rounded-[10px]
-      bg-gradient-to-r
-      from-[#4F46E5]
-      via-[#4F8CFF]
-      to-[#06B6D4]
-      text-[13px]
-      font-semibold
-      text-white
-      shadow-[0_10px_30px_rgba(79,140,255,0.18)]
-      transition-all
-      hover:brightness-[1.04]
-    "
-  >
-    <span>
-      Start Free Trial
-    </span>
-
-    <ArrowRight className="size-[15px]" />
-  </Link>
+<button
+  type="button"
+  disabled
+  aria-disabled="true"
+  className="
+    relative
+    left-[50px]
+    top-[-30px]
+    flex
+    h-[40px]
+    w-[180px]
+    cursor-not-allowed
+    items-center
+    justify-center
+    gap-2.5
+    rounded-[10px]
+    bg-gradient-to-r
+    from-[#4F46E5]
+    via-[#4F8CFF]
+    to-[#06B6D4]
+    text-[13px]
+    font-semibold
+    text-white
+    opacity-50
+    shadow-[0_10px_30px_rgba(79,140,255,0.18)]
+  "
+>
+  <span>Start Free Trial</span>
+  <ArrowRight className="size-[15px]" />
+</button>
 
 
   {/* ================================================= */}

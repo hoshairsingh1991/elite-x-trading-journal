@@ -81,16 +81,17 @@ export default function MarketingHeader() {
             Log in
           </Link>
 
-<Link
-  href="/signup"
+<button
+  type="button"
+  disabled
+  aria-disabled="true"
   className="
     relative
-    left-[0px]
-    top-[0px]
     flex
     h-[40px]
     w-[145px]
     shrink-0
+    cursor-not-allowed
     items-center
     justify-center
     gap-2.5
@@ -102,15 +103,13 @@ export default function MarketingHeader() {
     text-sm
     font-bold
     text-white
+    opacity-50
     shadow-[0_0_20px_rgba(79,140,255,0.3)]
-    transition-all
-    hover:opacity-95
-    hover:shadow-[0_0_25px_rgba(79,140,255,0.45)]
   "
 >
   <span>Start Free Trial</span>
   <ArrowRight className="size-4" />
-</Link>
+</button>
         </div>
 
         {/* Mobile Menu Toggle Button */}
@@ -174,13 +173,33 @@ export default function MarketingHeader() {
               >
                 Log in
               </Link>
-<Link
-  href="/signup"
-  className="flex h-11 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 via-[#4F8CFF] to-cyan-500 text-sm font-bold text-white shadow-[0_0_20px_rgba(79,140,255,0.3)]"
+<button
+  type="button"
+  disabled
+  aria-disabled="true"
+  className="
+    flex
+    h-11
+    w-full
+    cursor-not-allowed
+    items-center
+    justify-center
+    gap-2
+    rounded-lg
+    bg-gradient-to-r
+    from-blue-600
+    via-[#4F8CFF]
+    to-cyan-500
+    text-sm
+    font-bold
+    text-white
+    opacity-50
+    shadow-[0_0_20px_rgba(79,140,255,0.3)]
+  "
 >
   <span>Start Free Trial</span>
   <ArrowRight className="size-4" />
-</Link>
+</button>
             </div>
           </div>
         </div>

@@ -879,8 +879,8 @@ if (error) {
                     "
                   >
                     <button
-                      type="submit"
-                      disabled={loading}
+  type="submit"
+  disabled
                       className="
                         mt-0
                         flex

@@ -168,6 +168,73 @@ const [
   }[]
 >([]);
 
+useEffect(() => {
+  let isMounted = true;
+
+  const loadBrokerAccounts = async () => {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      if (isMounted) {
+        setBrokerConnections([]);
+      }
+      return;
+    }
+
+    const {
+      data,
+      error,
+    } = await supabase
+      .from("broker_connections")
+      .select("broker_account_id, account_alias")
+      .eq("user_id", user.id)
+      .eq("is_active", true)
+      .not("broker_account_id", "is", null);
+
+    if (error) {
+      console.error(
+        "Failed to load broker account options:",
+        error.code
+      );
+      return;
+    }
+
+    if (!isMounted) return;
+
+    const connections = (data ?? []).flatMap(
+      (connection) => {
+        const accountId = connection.broker_account_id;
+
+        if (
+          typeof accountId !== "string" ||
+          !accountId.trim()
+        ) {
+          return [];
+        }
+
+        return [{
+          broker_account_id: accountId.trim(),
+          account_alias:
+            typeof connection.account_alias === "string"
+              ? connection.account_alias.trim()
+              : "",
+        }];
+      }
+    );
+
+    setBrokerConnections(connections);
+  };
+
+  void loadBrokerAccounts();
+
+  return () => {
+    isMounted = false;
+  };
+}, []);
+
 const accountOptions = useMemo(() => {
   const brokerOptions = brokerConnections.map(
     (connection) => ({
@@ -544,29 +611,7 @@ const [isModalOpen, setIsModalOpen] =
   setManualOpenPositions,
 ] = useState<Trade[]>([]);
 
-  // =================================================
-  // IBKR CONNECTION MODAL
-  // =================================================
 
-  const [
-    isBrokerModalOpen,
-    setIsBrokerModalOpen,
-  ] = useState(false);
-
-  const [
-    flexQueryId,
-    setFlexQueryId,
-  ] = useState("");
-
-  const [
-    flexToken,
-    setFlexToken,
-  ] = useState("");
-
-  const [
-    isSavingBroker,
-    setIsSavingBroker,
-  ] = useState(false);
 
   // =================================================
   // IMPORTED TRADES
@@ -1122,143 +1167,7 @@ useEffect(() => {
     setSelectedTrade(null);
   };
 
-  // =================================================
-  // LOAD IBKR CONNECTION
-  // =================================================
 
-  const handleOpenBrokerModal =
-    async () => {
-
-      try {
-
-        const {
-          data: {
-            user,
-          },
-        } =
-          await supabase.auth.getUser();
-
-        if (!user) {
-          return;
-        }
-
-        const {
-          data,
-          error,
-        } = await supabase
-          .from("broker_connections")
-          .select("*")
-          .eq(
-            "user_id",
-            user.id
-          )
-          .eq(
-            "broker",
-            "IBKR"
-          )
-          .single();
-
-        if (
-          data &&
-          !error
-        ) {
-
-          setFlexQueryId(
-            data.flex_query_id || ""
-          );
-
-          setFlexToken(
-            data.flex_token || ""
-          );
-        }
-
-        setIsBrokerModalOpen(true);
-
-      } catch (error) {
-
-        console.error(
-          "LOAD BROKER CONNECTION FAILED:",
-          error
-        );
-
-        setIsBrokerModalOpen(true);
-      }
-    };
-
-  // =================================================
-  // SAVE IBKR CONNECTION
-  // =================================================
-
-  const handleSaveBrokerConnection =
-    async () => {
-
-      try {
-
-        setIsSavingBroker(true);
-
-        const {
-          data: {
-            user,
-          },
-        } =
-          await supabase.auth.getUser();
-
-        if (!user) {
-          return;
-        }
-
-                const {
-          error,
-        } = await supabase
-          .from("broker_connections")
-          .upsert(
-            {
-              user_id: user.id,
-              broker: "IBKR",
-              flex_query_id:
-                flexQueryId,
-              flex_token:
-                flexToken,
-              is_active: true,
-            },
-            {
-              onConflict:
-                "user_id,broker",
-            }
-          );
-
-        if (error) {
-
-          console.error(
-  "BROKER SAVE ERROR FULL:",
-  JSON.stringify(
-    error,
-    null,
-    2
-  )
-);
-
-          return;
-        }
-
-        console.log(
-          "IBKR connection saved"
-        );
-
-        setIsBrokerModalOpen(false);
-
-      } catch (error) {
-
-        console.error(
-          "BROKER SAVE FAILED:",
-          error
-        );
-
-      } finally {
-
-        setIsSavingBroker(false);
-      }
-    };
 
 // =================================================
 // MANUAL MULTI-BROKER SYNC
@@ -1658,148 +1567,6 @@ tradingCalendar={
           />
         )}
 
-        {/* ================================================= */}
-        {/* IBKR CONNECTION MODAL */}
-        {/* ================================================= */}
-
-        {isBrokerModalOpen && (
-
-          <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-sm">
-
-            <div className="w-[480px] rounded-[32px] border border-white/[0.06] bg-[#071427] px-8 pb-8 pt-7 shadow-[0_0_60px_rgba(0,0,0,0.45)]">
-
-              {/* ============================================= */}
-              {/* HEADER */}
-              {/* ============================================= */}
-
-              <div className="relative left-1 border-b border-white/[0.05] pb-5">
-
-                <h2 className="text-[24px] font-black tracking-tight text-slate-200">
-                  Connect Trade Confirmation Flex
-                </h2>
-
-                <p className="mt-2 text-[13px] text-slate-500">
-                  Securely connect your IBKR Flex account for deterministic execution sync.
-                </p>
-
-              </div>
-
-{/* ============================================= */}
-{/* FORM */}
-{/* ============================================= */}
-
-<div className="mt-8">
-
-  {/* INVISIBLE SAFE-ZONE SPACER */}
-
-  <div className="h-[12px] shrink-0" />
-
-  <div className="flex flex-col gap-7">
-
-                {/* FLEX QUERY ID */}
-
-                <div className="flex flex-col gap-2">
-
-                  <label className="relative left-1 text-[12px] font-bold uppercase tracking-[0.18em] text-slate-500">
-                    Trade Confirmation Query ID
-                  </label>
-
-                  <input
-                    type="text"
-                    value={flexQueryId}
-                    onChange={(event) =>
-                      setFlexQueryId(
-                        event.target.value
-                      )
-                    }
-                    placeholder="Enter Trade Confirmation Query ID"
-                    className="w-full h-[52px] rounded-[18px] border border-white/[0.06] bg-[#0b1730] px-5 text-[14px] text-slate-200 outline-none transition-all placeholder:text-slate-600 focus:border-emerald-400/30"
-                  />
-
-                </div>
-
-                {/* FLEX TOKEN */}
-
-                <div className="flex flex-col gap-2">
-
-                  <label className="relative left-1 text-[12px] font-bold uppercase tracking-[0.18em] text-slate-500">
-                    IBKR Flex Token
-                  </label>
-
-                  <input
-                    type="password"
-                    value={flexToken}
-                    onChange={(event) =>
-                      setFlexToken(
-                        event.target.value
-                      )
-                    }
-                    placeholder="Enter IBKR Flex Token"
-                    className="w-full h-[52px] rounded-[18px] border border-white/[0.06] bg-[#0b1730] px-5 text-[14px] text-slate-200 outline-none transition-all placeholder:text-slate-600 focus:border-emerald-400/30"
-                  />
-
-                </div>
-
-              </div>
-
-              </div>
-
-                            {/* ============================================= */}
-              {/* ACTIONS */}
-              {/* ============================================= */}
-
-              <div className="mt-8">
-
-                {/* INVISIBLE SAFE-ZONE SPACER */}
-
-                <div className="h-[12px] shrink-0" />
-
-                {/* DIVIDER */}
-
-                <div className="border-t border-white/[0.05]" />
-
-                {/* ACTION ROW */}
-
-                <div className="relative right-4 pt-6">
-
-                  <div className="flex items-center justify-end gap-4">
-
-                    <button
-                      onClick={() =>
-                        setIsBrokerModalOpen(false)
-                      }
-                      className="flex h-[46px] items-center justify-center rounded-[18px] border border-white/[0.06] bg-[#0b1730] px-6 text-[14px] font-semibold text-slate-300 transition-all hover:bg-[#13203a]"
-                    >
-
-                      Cancel
-
-                    </button>
-
-                    <button
-                      onClick={
-                        handleSaveBrokerConnection
-                      }
-                      disabled={isSavingBroker}
-                      className="flex h-[46px] items-center justify-center rounded-[18px] border border-emerald-400/20 bg-emerald-500/10 px-6 text-[14px] font-semibold text-emerald-300 transition-all hover:bg-emerald-500/20 disabled:opacity-50"
-                    >
-
-                      {isSavingBroker
-                        ? "Saving..."
-                        : "Save Connection"}
-
-                    </button>
-
-                  </div>
-
-                </div>
-
-              </div>
-
-            </div>
-
-          </div>
-
-        )}
 
         {/* ================================================= */}
         {/* ADD TRADE MODAL */}
