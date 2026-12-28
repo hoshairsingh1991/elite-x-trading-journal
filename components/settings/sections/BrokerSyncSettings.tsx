@@ -17,6 +17,7 @@ import {
   Search,
   Pencil,
   Trash2,
+  AlertCircle,
 } from "lucide-react";
 
 import VendorIcon from "@/components/common/VendorIcon";
@@ -54,6 +55,11 @@ const [
 const [
   archiveError,
   setArchiveError,
+] = useState<string | null>(null);
+
+const [
+  duplicateBrokerError,
+  setDuplicateBrokerError,
 ] = useState<string | null>(null);
 
   const [
@@ -402,22 +408,30 @@ const handleSaveBroker = async ({
   const responseData: unknown =
     await response.json().catch(() => null);
 
-  if (
-    !responseData ||
-    typeof responseData !== "object" ||
-    !("success" in responseData) ||
-    responseData.success !== true
-  ) {
-    const errorMessage =
-      responseData &&
-      typeof responseData === "object" &&
-      "error" in responseData &&
-      typeof responseData.error === "string"
-        ? responseData.error
-        : "Unable to save the broker connection.";
+if (
+  !responseData ||
+  typeof responseData !== "object" ||
+  !("success" in responseData) ||
+  responseData.success !== true
+) {
+  const errorMessage =
+    responseData &&
+    typeof responseData === "object" &&
+    "error" in responseData &&
+    typeof responseData.error === "string"
+      ? responseData.error
+      : "Unable to save the broker connection.";
 
-    throw new Error(errorMessage);
+  if (isAddMode && response.status === 409) {
+    setDuplicateBrokerError(
+      "This broker account is already connected."
+    );
+
+    return;
   }
+
+  throw new Error(errorMessage);
+}
 
   // =====================================
   // UPDATE LOCAL BROKER LIST
@@ -1719,6 +1733,165 @@ onClick={() => {
   onSave={handleSaveBroker}
 />
 
+{/* DUPLICATE BROKER ACCOUNT ERROR MODAL */}
+{duplicateBrokerError &&
+  createPortal(
+    <div
+      className="
+        fixed
+        inset-0
+        z-[10000]
+        flex
+        items-center
+        justify-center
+        bg-black/75
+        p-4
+        backdrop-blur-[5px]
+      "
+      onClick={() => setDuplicateBrokerError(null)}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="duplicate-broker-modal-title"
+        aria-describedby="duplicate-broker-modal-description"
+        className="
+          w-full
+          max-w-[320px]
+          min-h-[200px]
+          rounded-[8px]
+          border
+          border-slate-700/70
+          bg-gradient-to-br
+          from-[#0d1625]
+          to-[#080e19]
+          p-6
+          shadow-[0_24px_80px_rgba(0,0,0,0.65)]
+          animate-in
+          fade-in
+          zoom-in-95
+          duration-200
+        "
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* CENTERED ERROR ICON */}
+        <div className="flex justify-center">
+          <div
+            className="
+              relative
+              left-[0px]
+              top-[16px]
+              flex
+              h-[40px]
+              w-[40px]
+              items-center
+              justify-center
+              rounded-full
+              border
+              border-red-500/40
+              bg-red-500/[0.09]
+              text-red-400
+              shadow-[0_0_35px_rgba(239,68,68,0.10)]
+            "
+          >
+            <AlertCircle size={24} strokeWidth={1.8} />
+          </div>
+        </div>
+
+        {/* CENTERED TITLE */}
+        <h3
+          id="duplicate-broker-modal-title"
+          className="
+            relative
+            left-[0px]
+            top-[30px]
+            mt-6
+            text-center
+            text-[20px]
+            font-semibold
+            tracking-tight
+            text-white
+          "
+        >
+          Account already connected
+        </h3>
+
+        {/* ERROR MESSAGE */}
+        <p
+          id="duplicate-broker-modal-description"
+          className="
+            relative
+            left-[20px]
+            top-[36px]
+            mx-auto
+            mt-4
+            max-w-[280px]
+            text-center
+            text-[13px]
+            leading-[22px]
+            text-slate-400
+          "
+        >
+          {duplicateBrokerError}
+        </p>
+
+        {/* DIVIDER */}
+        <div
+          className="
+            relative
+            top-[44px]
+            mt-7
+            h-px
+            w-full
+            bg-gradient-to-r
+            from-transparent
+            via-slate-700/70
+            to-transparent
+          "
+        />
+
+        {/* DISMISS BUTTON */}
+        <div className="relative top-[56px] mt-6 flex justify-center">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setDuplicateBrokerError(null)}
+            className="
+              flex
+              h-[36px]
+              w-[140px]
+              shrink-0
+              items-center
+              justify-center
+              rounded-[8px]
+              border
+              border-red-400/30
+              bg-gradient-to-r
+              from-red-600
+              to-red-500
+              px-3
+              text-[12px]
+              font-semibold
+              text-white
+              shadow-[0_4px_18px_rgba(239,68,68,0.15)]
+              transition-all
+              duration-200
+              hover:from-red-500
+              hover:to-red-400
+              hover:shadow-[0_0_24px_rgba(239,68,68,0.25)]
+              active:scale-[0.98]
+            "
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )}
+
+
+
 {/* ===================================== */}
 {/* ARCHIVE BROKER CONFIRMATION MODAL */}
 {/* ===================================== */}
@@ -1799,7 +1972,7 @@ onClick={() => {
           className="
             relative
             left-[0px]
-            top-[30px]
+            top-[24px]
             mt-6
             text-center
             text-[20px]
@@ -1817,7 +1990,7 @@ onClick={() => {
           className="
             relative
             left-[0px]
-            top-[36px]
+            top-[28px]
             mx-auto
             mt-4
             max-w-[320px]
@@ -1833,17 +2006,14 @@ onClick={() => {
               "Broker connection"}
           </span>
 
-          Elite X will archive this connection and clear its
-          stored Flex token and Query ID.
-
-          <span className="mt-2 block">
-            Historical executions, trades, commissions, and
-            PnL will remain unchanged.
+          Your saved Flex Token and Query ID will be cleared.
+          <span className="block">
+            Historical executions, trades, commissions and P&L
+            will remain unchanged.
           </span>
 
-          <span className="mt-2 block text-amber-400/90">
-            This does not revoke the token at Interactive
-            Brokers. Revoke it separately through IBKR.
+          <span className="block text-amber-400/90">
+            This does not revoke your IBKR token.
           </span>
         </p>
 
@@ -1970,8 +2140,9 @@ onClick={() => {
     </div>,
     document.body
   )}
-
 </>
+
+
 
 );
 
