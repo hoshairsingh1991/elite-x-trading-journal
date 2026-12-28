@@ -308,6 +308,72 @@ const handleTestConnection = async (
       };
     }
 
+    // =====================================
+    // REFRESH SAVED TOKEN VERIFICATION
+    // =====================================
+
+    const isSavedCredentialTest =
+      modalMode === "edit" &&
+      Boolean(selectedBroker?.id) &&
+      !input.flexToken?.trim() &&
+      editQueryId.trim() === selectedBroker.flex_query_id;
+
+    const credentialsAccepted =
+      result.diagnostics?.flexToken.status === "passed" &&
+      result.diagnostics?.flexQuery.status === "passed";
+
+    const credentialsExplicitlyRejected =
+      result.diagnostics?.flexToken.status === "failed" ||
+      result.diagnostics?.flexQuery.status === "failed";
+
+    if (
+      isSavedCredentialTest &&
+      (credentialsAccepted || credentialsExplicitlyRejected)
+    ) {
+      const brokerId = selectedBroker.id;
+
+      const {
+        data: verificationData,
+        error: verificationError,
+      } = await supabase
+        .from("broker_connections")
+        .select("flex_token_verified_at")
+        .eq("id", brokerId)
+        .eq("user_id", session.user.id)
+        .eq("is_active", true)
+        .is("deleted_at", null)
+        .maybeSingle();
+
+      if (verificationError) {
+        console.error(
+          "FAILED TO REFRESH BROKER TOKEN VERIFICATION:",
+          verificationError.code
+        );
+      } else if (verificationData) {
+        setSelectedBroker((current: any) =>
+          current?.id === brokerId
+            ? {
+                ...current,
+                flex_token_verified_at:
+                  verificationData.flex_token_verified_at,
+              }
+            : current
+        );
+
+        setBrokerConnections((current) =>
+          current.map((broker) =>
+            broker.id === brokerId
+              ? {
+                  ...broker,
+                  flex_token_verified_at:
+                    verificationData.flex_token_verified_at,
+                }
+              : broker
+          )
+        );
+      }
+    }
+
     return result;
 
   } catch {
@@ -576,6 +642,7 @@ if (
       flex_query_id: flexQueryId,
       flex_token_activated_at: activationTimestamp,
       flex_token_expires_at: expirationTimestamp,
+      flex_token_verified_at: null,
       is_active: true,
       created_at: now,
       updated_at: now,
@@ -608,6 +675,7 @@ if (
         flex_query_id,
         flex_token_activated_at,
         flex_token_expires_at,
+        flex_token_verified_at,
         is_active,
         created_at,
         updated_at,
@@ -634,27 +702,61 @@ if (
         refreshError
       );
     }
-  } else {
-    const brokerId = selectedBroker.id;
+} else {
+  const brokerId = selectedBroker.id;
 
-    setBrokerConnections((current) =>
-      current.map((broker) =>
-        broker.id === brokerId
-          ? {
-              ...broker,
-              account_alias: accountAlias,
-              flex_query_id: flexQueryId,
-              ...(updateTokenValidity
-                ? {
-                    flex_token_activated_at: activationTimestamp,
-                    flex_token_expires_at: expirationTimestamp,
-                  }
-                : {}),
-            }
-          : broker
-      )
-    );
+  let flexTokenVerifiedAt =
+    selectedBroker.flex_token_verified_at ?? null;
+
+  const credentialsMayHaveChanged =
+    replaceFlexToken ||
+    flexQueryId !== selectedBroker.flex_query_id;
+
+  if (credentialsMayHaveChanged) {
+    const {
+      data: verificationData,
+      error: verificationError,
+    } = await supabase
+      .from("broker_connections")
+      .select("flex_token_verified_at")
+      .eq("id", brokerId)
+      .eq("user_id", session.user.id)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (verificationError) {
+      console.error(
+        "FAILED TO REFRESH VERIFICATION AFTER CREDENTIAL UPDATE:",
+        verificationError.code
+      );
+
+      // Fail closed instead of showing stale verification.
+      flexTokenVerifiedAt = null;
+    } else {
+      flexTokenVerifiedAt =
+        verificationData?.flex_token_verified_at ?? null;
+    }
   }
+
+  setBrokerConnections((current) =>
+    current.map((broker) =>
+      broker.id === brokerId
+        ? {
+            ...broker,
+            account_alias: accountAlias,
+            flex_query_id: flexQueryId,
+            flex_token_verified_at: flexTokenVerifiedAt,
+            ...(updateTokenValidity
+              ? {
+                  flex_token_activated_at: activationTimestamp,
+                  flex_token_expires_at: expirationTimestamp,
+                }
+              : {}),
+          }
+        : broker
+    )
+  );
+}
 
   // =====================================
   // CLOSE AND CLEAR MODAL
@@ -838,6 +940,7 @@ useEffect(() => {
         flex_query_id,
         flex_token_activated_at,
         flex_token_expires_at,
+        flex_token_verified_at,
         is_active,
         created_at,
         updated_at,
@@ -1860,6 +1963,12 @@ onClick={() => {
 
   flexTokenExpiresAt={editFlexTokenExpiresAt}
   onFlexTokenExpiresAtChange={setEditFlexTokenExpiresAt}
+
+flexTokenVerifiedAt={
+  selectedBroker?.flex_query_id === editQueryId.trim()
+    ? selectedBroker?.flex_token_verified_at ?? null
+    : null
+}
 
   showFlexToken={showFlexToken}
   onToggleFlexToken={handleToggleFlexToken}

@@ -70,10 +70,12 @@ interface EditBrokerModalProps {
   onFlexTokenChange: (value: string) => void;
 
   flexTokenActivatedAt: string;
-onFlexTokenActivatedAtChange: (value: string) => void;
+  onFlexTokenActivatedAtChange: (value: string) => void;
 
-flexTokenExpiresAt: string;
-onFlexTokenExpiresAtChange: (value: string) => void;
+  flexTokenExpiresAt: string;
+  onFlexTokenExpiresAtChange: (value: string) => void;
+
+  flexTokenVerifiedAt: string | null;
 
   showFlexToken: boolean;
   onToggleFlexToken: () => Promise<void>;
@@ -148,6 +150,69 @@ function localDateTimeInputToUtc(value: string): string {
   return date.toISOString();
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const VALIDITY_WARNING_DAYS = 30;
+
+function getTokenValidityRemaining(
+  activatedAt: string,
+  expiresAt: string,
+  currentTime: number
+): {
+  label: string;
+  className: string;
+} {
+  if (!activatedAt || !expiresAt) {
+    return {
+      label: "Unknown",
+      className: "text-slate-400",
+    };
+  }
+
+  const activationTime = Date.parse(activatedAt);
+  const expirationTime = Date.parse(expiresAt);
+
+  if (
+    !Number.isFinite(activationTime) ||
+    !Number.isFinite(expirationTime) ||
+    expirationTime <= activationTime
+  ) {
+    return {
+      label: "Invalid Dates",
+      className: "text-red-400",
+    };
+  }
+
+  if (currentTime < activationTime) {
+    return {
+      label: "Not Active Yet",
+      className: "text-blue-400",
+    };
+  }
+
+  const remainingMs = expirationTime - currentTime;
+
+  if (remainingMs <= 0) {
+    return {
+      label: "Expired",
+      className: "text-red-400",
+    };
+  }
+
+  const daysRemaining = Math.ceil(
+    remainingMs / MS_PER_DAY
+  );
+
+  return {
+    label: `${daysRemaining} ${
+      daysRemaining === 1 ? "day" : "days"
+    } remaining`,
+    className:
+      daysRemaining <= VALIDITY_WARNING_DAYS
+        ? "text-amber-400"
+        : "text-emerald-400",
+  };
+}
+
 function getDiagnosticStatusPresentation(
   status?: BrokerDiagnosticStatus
 ) {
@@ -200,6 +265,7 @@ export default function EditBrokerModal({
   onFlexTokenActivatedAtChange,
   flexTokenExpiresAt,
   onFlexTokenExpiresAtChange,
+  flexTokenVerifiedAt,
   showFlexToken,
   onToggleFlexToken,
   onTestConnection,
@@ -212,6 +278,8 @@ export default function EditBrokerModal({
 
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
 
   const [
   isTestingConnection,
@@ -262,9 +330,33 @@ useEffect(() => {
   flexToken,
 ]);
 
-  if (!isOpen) return null;
+useEffect(() => {
+  if (!isOpen) return;
 
-  const isEditMode = modalMode === "edit";
+  setCurrentTime(Date.now());
+
+  const intervalId = window.setInterval(() => {
+    setCurrentTime(Date.now());
+  }, 60_000);
+
+  return () => window.clearInterval(intervalId);
+}, [isOpen]);
+
+if (!isOpen) return null;
+
+const validityRemaining = getTokenValidityRemaining(
+  flexTokenActivatedAt,
+  flexTokenExpiresAt,
+  currentTime
+);
+
+const isEditMode = modalMode === "edit";
+
+const isTokenVerified =
+  isEditMode &&
+  !isTokenReplacementMode &&
+  Boolean(flexTokenVerifiedAt) &&
+  Number.isFinite(Date.parse(flexTokenVerifiedAt ?? ""));
 
   const flexTokenStatus =
   getDiagnosticStatusPresentation(
@@ -504,7 +596,7 @@ const displayBrokerName =
   "
 style={{
   width: "min(960px, calc(100vw - 64px))",
-  height: "min(740px, calc(100vh - 64px))",
+  height: "min(754px, calc(100vh - 64px))",
 }}
 >
         {/* ================================================= */}
@@ -1169,11 +1261,13 @@ style={{
       localDateTimeInputToUtc(event.target.value)
     )
   }
-  className="
-    mt-1
-    h-[34px]
-    w-full
-    min-w-0
+style={{ transform: "translateY(4px)" }}
+className="
+  token-validity-date-input
+  mt-1
+  h-[34px]
+  w-full
+  min-w-0
     rounded-[8px]
     border
     border-white/[0.10]
@@ -1224,11 +1318,13 @@ style={{
       localDateTimeInputToUtc(event.target.value)
     )
   }
-  className="
-    mt-1
-    h-[34px]
-    w-full
-    min-w-0
+style={{ transform: "translateY(4px)" }}
+className="
+  token-validity-date-input
+  mt-1
+  h-[34px]
+  w-full
+  min-w-0
     rounded-[8px]
     border
     border-white/[0.10]
@@ -1268,50 +1364,66 @@ style={{
               Validity Remaining
             </p>
 
-            <p className="mt-1 text-[12px] font-semibold text-slate-200">
-              Unknown
-            </p>
+            <p
+  className={`mt-1 text-[12px] font-semibold ${validityRemaining.className}`}
+>
+  {validityRemaining.label}
+</p>
           </div>
         </div>
 
-        {/* TOKEN STATUS */}
+{/* TOKEN STATUS */}
 
-        <div
-          className="
-            flex
-            items-center
-            gap-3
-          "
-          style={{ padding: "12px" }}
-        >
-          <ShieldCheck
-            size={23}
-            className="shrink-0 text-blue-400"
-          />
+<div
+  className="
+    flex
+    items-center
+    gap-3
+  "
+  style={{ padding: "10px" }}
+>
+  <ShieldCheck
+    size={23}
+    className={`shrink-0 ${
+      isTokenVerified ? "text-emerald-400" : "text-slate-400"
+    }`}
+  />
 
-          <div className="min-w-0">
-            <p className="text-[11px] text-slate-400">
-              Token Status
-            </p>
+  <div className="min-w-0">
+    <p className="text-[11px] text-slate-400">
+      Token Status
+    </p>
 
-            <span
-              style={{ padding: "3px 10px" }}
-              className="
-                mt-1
-                inline-flex
-                rounded-[8px]
-                border
-                border-white/[0.10]
-                bg-white/[0.04]
-                text-[11px]
-                font-semibold
-                text-slate-400
-              "
-            >
-              Not Verified
-            </span>
-          </div>
-        </div>
+    <span
+      style={{ padding: "3px 10px" }}
+      className={`
+        mt-1
+        inline-flex
+        rounded-[8px]
+        border
+        text-[11px]
+        font-semibold
+        ${
+          isTokenVerified
+            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+            : "border-white/[0.10] bg-white/[0.04] text-slate-400"
+        }
+      `}
+    >
+      {isTokenVerified ? "Verified" : "Not Verified"}
+    </span>
+
+    <p
+  className="mt-1 text-[10px] text-slate-500"
+  style={{ transform: "translateY(4px)" }}
+>
+      Last verified:{" "}
+      {isTokenVerified
+        ? formatLastSyncAt(flexTokenVerifiedAt)
+        : "Never"}
+    </p>
+  </div>
+</div>
 
       </div>
     </div>

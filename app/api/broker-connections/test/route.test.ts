@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
     authenticateRequest: vi.fn(),
     fetchFlexStatement: vi.fn(),
     from: vi.fn(),
+    rpc: vi.fn(),
     queryBuilder,
   };
 });
@@ -40,6 +41,7 @@ vi.mock(
 vi.mock("@/lib/server/supabaseAdmin", () => ({
   supabaseAdmin: {
     from: mocks.from,
+    rpc: mocks.rpc,
   },
 }));
 
@@ -90,10 +92,13 @@ const SAVED_BROKER = {
   id: BROKER_ID,
   broker_account_id: "U1234567",
   is_active: true,
+  flex_query_id: "123456",
+  connection_version: 1,
 };
 
 const SAVED_BROKER_CREDENTIAL = {
   flex_token: "saved-flex-token",
+  connection_version: 1,
 };
 function createExecutionCsv(
   accountId: string
@@ -179,7 +184,7 @@ mocks.queryBuilder.select.mockImplementation(
 
 mocks.queryBuilder.maybeSingle.mockImplementation(
   async () => {
-    if (selectedColumns === "flex_token") {
+    if (selectedColumns === "flex_token, connection_version") {
       return {
         data: SAVED_BROKER_CREDENTIAL,
         error: null,
@@ -196,6 +201,11 @@ mocks.queryBuilder.maybeSingle.mockImplementation(
   mocks.fetchFlexStatement.mockResolvedValue(
     HEADER_ONLY_CSV
   );
+
+  mocks.rpc.mockResolvedValue({
+  data: true,
+  error: null,
+});
 });
 
 // =================================================
@@ -435,12 +445,12 @@ expect(response.status).toBe(200);
 
 expect(mocks.queryBuilder.select).toHaveBeenNthCalledWith(
   1,
-  "id, broker_account_id, is_active"
+  "id, broker_account_id, is_active, flex_query_id, connection_version"
 );
 
 expect(mocks.queryBuilder.select).toHaveBeenNthCalledWith(
   2,
-  "flex_token"
+  "flex_token, connection_version"
 );
 
     expect(mocks.fetchFlexStatement).toHaveBeenCalledWith({
@@ -449,8 +459,23 @@ expect(mocks.queryBuilder.select).toHaveBeenNthCalledWith(
     });
 
     // =========================================
-    // VERIFY NO DATABASE WRITES
+    // VERIFY PERSISTENCE
     // =========================================
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "set_broker_connection_token_verification",
+      {
+        p_user_id: "user-123",
+        p_broker_connection_id: BROKER_ID,
+        p_expected_connection_version: 1,
+        p_verified: true,
+      }
+    );
+
+    // Verification must use the privileged RPC,
+    // not direct table mutations.
 
     expect(mocks.queryBuilder.insert).not.toHaveBeenCalled();
     expect(mocks.queryBuilder.update).not.toHaveBeenCalled();
@@ -483,6 +508,11 @@ expect(mocks.queryBuilder.select).toHaveBeenNthCalledWith(
       flex_token: "replacement-flex-token",
       flex_query_id: "123456",
     });
+
+    // Testing an unsaved replacement must not verify
+    // the currently saved broker credentials.
+
+    expect(mocks.rpc).not.toHaveBeenCalled();
 
   });
 
@@ -758,6 +788,19 @@ expect(mocks.queryBuilder.delete).not.toHaveBeenCalled();
     expect(result.diagnostics.accountVerification.status)
       .toBe("failed");
 
+          // Flex credentials were accepted even though
+    // the returned report contained another account.
+
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "set_broker_connection_token_verification",
+      {
+        p_user_id: "user-123",
+        p_broker_connection_id: BROKER_ID,
+        p_expected_connection_version: 1,
+        p_verified: true,
+      }
+    );
+
     expect(mocks.queryBuilder.insert).not.toHaveBeenCalled();
     expect(mocks.queryBuilder.update).not.toHaveBeenCalled();
     expect(mocks.queryBuilder.upsert).not.toHaveBeenCalled();
@@ -805,6 +848,161 @@ expect(mocks.queryBuilder.delete).not.toHaveBeenCalled();
     expect(mocks.queryBuilder.upsert).not.toHaveBeenCalled();
     expect(mocks.queryBuilder.delete).not.toHaveBeenCalled();
 
+  });
+
+  // =============================================
+  // IBKR TOKEN ERRORS DURING STATEMENT RETRIEVAL
+  // =============================================
+
+  it.each(["1012", "1015"])(
+    "marks the Flex token as failed when IBKR returns error %s during statement retrieval",
+    async (errorCode) => {
+      mocks.fetchFlexStatement.mockRejectedValueOnce(
+        new FlexStatementError(
+          `IBKR returned token error ${errorCode}.`,
+          {
+            stage: "get_statement",
+            ibkrErrorCode: errorCode,
+          }
+        )
+      );
+
+      const response = await POST(
+        createPostRequest({
+          ...VALID_REQUEST_BODY,
+          brokerId: BROKER_ID,
+        })
+      );
+
+      const result = await response.json();
+
+      expect(response.status).toBe(422);
+      expect(result.success).toBe(false);
+
+      expect(result.diagnostics.flexToken.status)
+        .toBe("failed");
+
+      expect(result.diagnostics.flexToken.message)
+        .toBe("IBKR rejected the Flex Web Service token.");
+
+      // The request was accepted, but the token was rejected
+      // while retrieving the statement.
+      expect(result.diagnostics.flexQuery.status)
+        .toBe("passed");
+
+      expect(mocks.fetchFlexStatement).toHaveBeenCalledWith({
+        flex_token: "saved-flex-token",
+        flex_query_id: "123456",
+      });
+
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        "set_broker_connection_token_verification",
+        {
+          p_user_id: "user-123",
+          p_broker_connection_id: BROKER_ID,
+          p_expected_connection_version: 1,
+          p_verified: false,
+        }
+      );
+    }
+  );
+
+  // =============================================
+  // CREDENTIALS ACCEPTED, REPORT RETRIEVAL FAILED
+  // =============================================
+
+  it("persists token verification when IBKR accepts credentials but report retrieval times out", async () => {
+    mocks.fetchFlexStatement.mockRejectedValueOnce(
+      new FlexStatementError(
+        "IBKR report generation timed out.",
+        {
+          stage: "get_statement",
+          retryable: true,
+        }
+      )
+    );
+
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        brokerId: BROKER_ID,
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(502);
+    expect(result.success).toBe(false);
+
+    expect(result.diagnostics.flexToken.status)
+      .toBe("passed");
+
+    expect(result.diagnostics.flexQuery.status)
+      .toBe("passed");
+
+    expect(result.diagnostics.dataRetrieval.status)
+      .toBe("failed");
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "set_broker_connection_token_verification",
+      {
+        p_user_id: "user-123",
+        p_broker_connection_id: BROKER_ID,
+        p_expected_connection_version: 1,
+        p_verified: true,
+      }
+    );
+  });
+
+  // =============================================
+  // IBKR INVALID FLEX QUERY ERROR 1014
+  // =============================================
+
+  it("clears saved token verification when IBKR rejects Flex Query error 1014", async () => {
+    mocks.fetchFlexStatement.mockRejectedValueOnce(
+      new FlexStatementError(
+        "IBKR rejected the Flex Query ID.",
+        {
+          stage: "send_request",
+          ibkrErrorCode: "1014",
+        }
+      )
+    );
+
+    const response = await POST(
+      createPostRequest({
+        ...VALID_REQUEST_BODY,
+        brokerId: BROKER_ID,
+      })
+    );
+
+    const result = await response.json();
+
+    expect(response.status).toBe(422);
+    expect(result.success).toBe(false);
+
+    expect(result.diagnostics.flexToken.status)
+      .toBe("not_verified");
+
+    expect(result.diagnostics.flexQuery.status)
+      .toBe("failed");
+
+    expect(result.diagnostics.dataRetrieval.status)
+      .toBe("failed");
+
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "set_broker_connection_token_verification",
+      {
+        p_user_id: "user-123",
+        p_broker_connection_id: BROKER_ID,
+        p_expected_connection_version: 1,
+        p_verified: false,
+      }
+    );
   });
 
 });

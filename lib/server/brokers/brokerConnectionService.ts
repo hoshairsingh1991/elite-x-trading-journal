@@ -225,6 +225,43 @@ const { data, error } = await supabaseAdmin.rpc(
 }
 
 // ============================================================
+// SET TOKEN VERIFICATION STATUS
+//
+// Uses the expected connection version to prevent stale
+// Test Connection requests from verifying newer credentials.
+// ============================================================
+
+export async function setBrokerConnectionTokenVerification(
+  userId: string,
+  brokerConnectionId: string,
+  expectedConnectionVersion: number,
+  verified: boolean
+): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.rpc(
+    "set_broker_connection_token_verification",
+    {
+      p_user_id: userId,
+      p_broker_connection_id: brokerConnectionId,
+      p_expected_connection_version: expectedConnectionVersion,
+      p_verified: verified,
+    }
+  );
+
+  if (error) {
+    handleRpcError("TOKEN VERIFICATION", error);
+  }
+
+  if (typeof data !== "boolean") {
+    throw new BrokerConnectionServiceError(
+      "Token verification status was not updated successfully.",
+      500
+    );
+  }
+
+  return data;
+}
+
+// ============================================================
 // ARCHIVE
 // ============================================================
 

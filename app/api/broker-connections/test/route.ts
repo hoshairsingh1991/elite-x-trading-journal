@@ -15,6 +15,10 @@ import {
   FlexStatementError,
 } from "@/lib/server/brokers/ibkr/fetchFlexStatement";
 
+import {
+  setBrokerConnectionTokenVerification,
+} from "@/lib/server/brokers/brokerConnectionService";
+
 export const runtime = "nodejs";
 
 const MAX_REQUEST_BODY_BYTES = 8 * 1024;
@@ -359,6 +363,9 @@ if (
 
     let flexToken = suppliedFlexToken;
 
+let verificationConnectionVersion: number | null = null;
+let shouldPersistVerification = false;
+
     if (brokerId) {
 
       // -----------------------------------------
@@ -372,8 +379,8 @@ if (
       } = await supabaseAdmin
         .from("broker_connections")
         .select(
-          "id, broker_account_id, is_active"
-        )
+  "id, broker_account_id, is_active, flex_query_id, connection_version"
+)
         .eq("id", brokerId)
         .eq("user_id", auth.userId)
         .is("deleted_at", null)
@@ -419,6 +426,27 @@ if (
         );
       }
 
+if (
+  typeof broker.connection_version !== "number" ||
+  !Number.isSafeInteger(broker.connection_version) ||
+  broker.connection_version < 1
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Unable to verify the broker connection version.",
+    },
+    500
+  );
+}
+
+verificationConnectionVersion =
+  broker.connection_version;
+
+shouldPersistVerification =
+  !hasSuppliedFlexToken &&
+  queryId === broker.flex_query_id;
+
       // Use explicitly supplied replacement credentials
       // when provided. This also permits testing new
       // credentials for an inactive, non-archived account.
@@ -446,7 +474,7 @@ if (
           error: credentialError,
         } = await supabaseAdmin
           .from("broker_connections")
-          .select("flex_token")
+          .select("flex_token, connection_version")
           .eq("id", brokerId)
           .eq("user_id", auth.userId)
           .eq("is_active", true)
@@ -468,15 +496,28 @@ if (
           );
         }
 
-        if (!savedCredential) {
-          return jsonResponse(
-            {
-              success: false,
-              error: "Broker connection is no longer active.",
-            },
-            409
-          );
-        }
+if (!savedCredential) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Broker connection is no longer active.",
+    },
+    409
+  );
+}
+
+if (
+  savedCredential.connection_version !==
+  verificationConnectionVersion
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Broker connection changed. Refresh and try again.",
+    },
+    409
+  );
+}
 
         flexToken = savedCredential.flex_token ?? "";
       }
@@ -519,12 +560,9 @@ if (
         const errorCode =
           error.ibkrErrorCode;
 
-        const tokenRejected =
-          error.stage === "send_request" &&
-          (
-            errorCode === "1012" ||
-            errorCode === "1015"
-          );
+const tokenRejected =
+  errorCode === "1012" ||
+  errorCode === "1015";
 
         const queryRejected =
   error.stage === "send_request" &&
@@ -537,6 +575,60 @@ const accountRejected =
 const sendRequestSucceeded =
   error.stage === "get_statement";
 
+  // Persist credential verification when IBKR accepted
+// the initial request but statement retrieval failed.
+if (
+  shouldPersistVerification &&
+  verificationConnectionVersion !== null &&
+  sendRequestSucceeded &&
+  !tokenRejected &&
+  !queryRejected
+) {
+  const verificationUpdated =
+    await setBrokerConnectionTokenVerification(
+      auth.userId,
+      brokerId,
+      verificationConnectionVersion,
+      true
+    );
+
+  if (!verificationUpdated) {
+    return jsonResponse(
+      {
+        success: false,
+        error: "Broker connection changed while the test was running. Refresh and try again.",
+      },
+      409
+    );
+  }
+}
+
+// Clear previous verification only when IBKR explicitly
+// rejects the saved token or saved Flex Query.
+if (
+  shouldPersistVerification &&
+  verificationConnectionVersion !== null &&
+  (tokenRejected || queryRejected)
+) {
+  const verificationUpdated =
+    await setBrokerConnectionTokenVerification(
+      auth.userId,
+      brokerId,
+      verificationConnectionVersion,
+      false
+    );
+
+  if (!verificationUpdated) {
+    return jsonResponse(
+      {
+        success: false,
+        error: "Broker connection changed while the test was running. Refresh and try again.",
+      },
+      409
+    );
+  }
+}
+
         return jsonResponse(
           {
             success: false,
@@ -544,19 +636,19 @@ const sendRequestSucceeded =
             error: error.message,
 
 diagnostics: {
-  flexToken: {
-    status: sendRequestSucceeded
+flexToken: {
+  status: tokenRejected
+    ? "failed"
+    : sendRequestSucceeded
       ? "passed"
-      : tokenRejected
-        ? "failed"
-        : "not_verified",
+      : "not_verified",
 
-    message: sendRequestSucceeded
+  message: tokenRejected
+    ? "IBKR rejected the Flex Web Service token."
+    : sendRequestSucceeded
       ? "IBKR accepted the Flex Web Service credentials."
-      : tokenRejected
-        ? "IBKR rejected the Flex Web Service token."
-        : "Token validation could not be confirmed.",
-  },
+      : "Token validation could not be confirmed.",
+},
 
   flexQuery: {
     status: sendRequestSucceeded
@@ -601,6 +693,33 @@ errorCode === "1016"
 
       throw error;
 
+    }
+
+    // =========================================
+    // PERSIST SUCCESSFUL TOKEN VERIFICATION
+    // =========================================
+
+    if (
+      shouldPersistVerification &&
+      verificationConnectionVersion !== null
+    ) {
+      const verificationUpdated =
+        await setBrokerConnectionTokenVerification(
+          auth.userId,
+          brokerId,
+          verificationConnectionVersion,
+          true
+        );
+
+      if (!verificationUpdated) {
+        return jsonResponse(
+          {
+            success: false,
+            error: "Broker connection changed while the test was running. Refresh and try again.",
+          },
+          409
+        );
+      }
     }
 
     // =========================================
