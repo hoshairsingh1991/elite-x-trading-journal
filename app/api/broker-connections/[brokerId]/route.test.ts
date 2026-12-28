@@ -230,6 +230,26 @@ describe("PATCH /api/broker-connections/[brokerId]", () => {
     ).not.toHaveBeenCalled();
   });
 
+it("rejects expected validity dates when validity updates are disabled", async () => {
+  const response = await PATCH(
+    createPatchRequest({
+      ...VALID_INPUT,
+      expectedFlexTokenActivatedAt: null,
+      expectedFlexTokenExpiresAt: null,
+    }),
+    createContext()
+  );
+
+  const result = await response.json();
+
+  expect(response.status).toBe(400);
+  expect(result.success).toBe(false);
+
+  expect(
+    mocks.updateBrokerConnection
+  ).not.toHaveBeenCalled();
+});
+
   it.each([
     {
       label: "contains letters",
@@ -289,36 +309,59 @@ describe("PATCH /api/broker-connections/[brokerId]", () => {
     ).toHaveBeenCalledWith(
       USER_ID,
       BROKER_ID,
-      {
-        accountAlias: "Primary Account",
-        flexQueryId: "123456789",
-        flexToken: undefined,
-      }
+{
+  accountAlias: "Primary Account",
+  flexQueryId: "123456789",
+  flexToken: undefined,
+  expectedFlexTokenActivatedAt: null,
+  expectedFlexTokenExpiresAt: null,
+  updateTokenValidity: false,
+  flexTokenActivatedAt: null,
+  flexTokenExpiresAt: null,
+}
     );
   });
 
   it("trims and passes a replacement Flex token", async () => {
     const response = await PATCH(
-      createPatchRequest({
-        ...VALID_INPUT,
-        flexToken: "  replacement-token  ",
-      }),
+createPatchRequest({
+  ...VALID_INPUT,
+  flexToken: "  replacement-token  ",
+  expectedFlexTokenActivatedAt:
+    "2025-01-01T00:00:00.000Z",
+  expectedFlexTokenExpiresAt:
+    "2026-01-01T00:00:00.000Z",
+  updateTokenValidity: true,
+  flexTokenActivatedAt:
+    "2026-01-01T00:00:00.000Z",
+  flexTokenExpiresAt:
+    "2027-01-01T00:00:00.000Z",
+}),
       createContext()
     );
 
     expect(response.status).toBe(200);
 
-    expect(
-      mocks.updateBrokerConnection
-    ).toHaveBeenCalledWith(
-      USER_ID,
-      BROKER_ID,
-      {
-        accountAlias: "Primary Account",
-        flexQueryId: "123456789",
-        flexToken: "replacement-token",
-      }
-    );
+expect(
+  mocks.updateBrokerConnection
+).toHaveBeenCalledWith(
+  USER_ID,
+  BROKER_ID,
+  {
+    accountAlias: "Primary Account",
+    flexQueryId: "123456789",
+    flexToken: "replacement-token",
+    expectedFlexTokenActivatedAt:
+      "2025-01-01T00:00:00.000Z",
+    expectedFlexTokenExpiresAt:
+      "2026-01-01T00:00:00.000Z",
+    updateTokenValidity: true,
+    flexTokenActivatedAt:
+      "2026-01-01T00:00:00.000Z",
+    flexTokenExpiresAt:
+      "2027-01-01T00:00:00.000Z",
+  }
+);
   });
 
   it.each([
@@ -378,6 +421,40 @@ describe("PATCH /api/broker-connections/[brokerId]", () => {
       error: "Broker connection was not found.",
     });
   });
+
+it("maps stale validity-date conflicts to HTTP 409", async () => {
+  mocks.updateBrokerConnection.mockRejectedValueOnce(
+    new mocks.BrokerConnectionServiceError(
+      "Broker connection has changed. Refresh and try again.",
+      409
+    )
+  );
+
+  const response = await PATCH(
+    createPatchRequest({
+      ...VALID_INPUT,
+      expectedFlexTokenActivatedAt:
+        "2025-01-01T00:00:00.000Z",
+      expectedFlexTokenExpiresAt:
+        "2026-01-01T00:00:00.000Z",
+      updateTokenValidity: true,
+      flexTokenActivatedAt:
+        "2026-01-01T00:00:00.000Z",
+      flexTokenExpiresAt:
+        "2027-01-01T00:00:00.000Z",
+    }),
+    createContext()
+  );
+
+  const result = await response.json();
+
+  expect(response.status).toBe(409);
+
+  expect(result).toEqual({
+    success: false,
+    error: "Broker connection has changed. Refresh and try again.",
+  });
+});
 
   it("does not expose unexpected internal errors", async () => {
     const consoleError = vi

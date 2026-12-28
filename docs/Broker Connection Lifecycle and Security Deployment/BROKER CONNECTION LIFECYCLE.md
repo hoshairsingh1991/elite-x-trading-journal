@@ -2126,3 +2126,1074 @@ Full automated tests: 178/178 PASSED
 ```
 
 **END OF CHECKPOINT**
+
+
+---
+
+# ADDENDUM — IBKR FLEX TOKEN VALIDITY, DATABASE PERSISTENCE & PRODUCTION TESTING
+
+**Checkpoint:** December 28, 2026
+**Project:** Elite X Trading Journal
+**Module:** Settings → Broker Sync → Interactive Brokers
+**Status:** DATABASE MIGRATION DEPLOYED — DATE PERSISTENCE VERIFIED — APPLICATION DEPLOYMENT PENDING
+**Git branch:** `main`
+
+---
+
+# 1. SESSION OBJECTIVE
+
+This session extended the existing Broker Sync lifecycle implementation to support recording the activation and expiration timestamps of IBKR Flex Web Service tokens.
+
+The objective was to:
+
+1. Persist the token activation timestamp.
+2. Persist the token expiration timestamp.
+3. Display both timestamps in the Edit Broker modal.
+4. Allow users to edit validity dates without replacing their token.
+5. Require both validity dates when creating/restoring a connection or replacing a token.
+6. Preserve existing validity dates during ordinary account edits.
+7. Prevent date-only edits from incrementing `connection_version`.
+8. Protect validity-date updates from stale concurrent edits.
+9. Keep the Flex Token inaccessible through ordinary authenticated database reads.
+10. Prepare the UI for future validity countdown and token verification functionality.
+
+The database migration was successfully applied to production, and date-only persistence was tested against the production database through the local application.
+
+---
+
+# 2. DATABASE MIGRATION — TOKEN VALIDITY
+
+New migration:
+
+```text
+supabase/migrations/20261228001131_broker_connection_token_validity.sql
+```
+
+Migration name:
+
+```text
+20261228001131_broker_connection_token_validity
+```
+
+Status:
+
+**SUCCESSFULLY APPLIED TO PRODUCTION SUPABASE.**
+
+Command:
+
+```bash
+npx supabase db push --linked
+```
+
+Output:
+
+```text
+Applying migration 20261228001131_broker_connection_token_validity.sql...
+Finished supabase db push.
+```
+
+Remote migration history was subsequently checked using:
+
+```bash
+npx supabase migration list --linked
+```
+
+Both Local and Remote showed:
+
+```text
+20261228001131
+```
+
+The previous migration also remains synchronized:
+
+```text
+20261228001130
+```
+
+No pending migration remained after deployment.
+
+## 2.1 New database columns
+
+Added to:
+
+```sql
+public.broker_connections
+```
+
+Columns:
+
+```sql
+flex_token_activated_at timestamptz,
+flex_token_expires_at timestamptz
+```
+
+Both columns are nullable to preserve compatibility with existing broker connections that have not yet had validity dates recorded.
+
+## 2.2 Validity constraint
+
+Added:
+
+```sql
+CHECK (
+    (
+        flex_token_activated_at IS NULL
+        AND flex_token_expires_at IS NULL
+    )
+    OR
+    (
+        flex_token_activated_at IS NOT NULL
+        AND flex_token_expires_at IS NOT NULL
+        AND flex_token_expires_at > flex_token_activated_at
+    )
+)
+```
+
+This guarantees:
+
+- Both dates must be NULL together or populated together.
+- Expiration must be later than activation.
+- Invalid date combinations cannot be stored.
+
+## 2.3 Column permissions
+
+Authenticated users can SELECT the two new validity columns.
+
+They cannot directly INSERT or UPDATE these columns.
+
+The service role also cannot directly write these columns.
+
+All changes are performed through the privileged validity-aware RPC functions.
+
+The Flex Token remains excluded from ordinary authenticated database reads.
+
+---
+
+# 3. DATABASE RPC CHANGES
+
+The migration introduced validity-aware overloads for the existing lifecycle RPC functions.
+
+The original lifecycle implementation remains in place, but application calls must now use the new overloads.
+
+## 3.1 Create or Restore — 8-argument overload
+
+New signature:
+
+```text
+create_or_restore_broker_connection(
+    uuid,
+    text,
+    text,
+    text,
+    text,
+    text,
+    timestamptz,
+    timestamptz
+)
+```
+
+New arguments:
+
+```text
+p_flex_token_activated_at
+p_flex_token_expires_at
+```
+
+Responsibilities:
+
+- Require both timestamps.
+- Validate expiration is later than activation.
+- Call the existing create/restore implementation.
+- Save both validity timestamps in the same transaction.
+- Roll back the complete operation if validity persistence fails.
+
+The existing six-argument implementation is still used internally by the wrapper but is no longer directly executable by `service_role`.
+
+## 3.2 Update — 11-argument overload
+
+New signature:
+
+```text
+update_broker_connection(
+    uuid,
+    uuid,
+    text,
+    text,
+    boolean,
+    text,
+    timestamptz,
+    timestamptz,
+    boolean,
+    timestamptz,
+    timestamptz
+)
+```
+
+Additional arguments:
+
+```text
+p_expected_flex_token_activated_at
+p_expected_flex_token_expires_at
+p_update_token_validity
+p_flex_token_activated_at
+p_flex_token_expires_at
+```
+
+Responsibilities:
+
+- Preserve existing alias and Query ID update behavior.
+- Preserve the existing optional token replacement behavior.
+- Preserve dates when validity is not being updated.
+- Require new validity dates when replacing a Flex Token.
+- Validate new date pairs.
+- Lock the broker connection row before validity comparison.
+- Compare expected dates against the currently stored dates.
+- Reject stale validity edits.
+- Apply configuration and validity changes atomically.
+- Preserve existing `connection_version` increment behavior for configuration updates.
+
+The expected-date comparison uses:
+
+```sql
+IS DISTINCT FROM
+```
+
+Stale validity updates raise:
+
+```text
+P0001
+```
+
+The application maps this to HTTP 409:
+
+```text
+Broker connection has changed. Refresh and try again.
+```
+
+## 3.3 Date-only update RPC
+
+New function:
+
+```text
+update_broker_connection_token_validity
+```
+
+Signature:
+
+```text
+update_broker_connection_token_validity(
+    uuid,
+    uuid,
+    timestamptz,
+    timestamptz,
+    timestamptz,
+    timestamptz
+)
+```
+
+Arguments:
+
+```text
+p_user_id
+p_broker_connection_id
+p_expected_flex_token_activated_at
+p_expected_flex_token_expires_at
+p_flex_token_activated_at
+p_flex_token_expires_at
+```
+
+This RPC is specifically designed for validity-date-only updates.
+
+It:
+
+1. Locks the active broker connection row.
+2. Checks user ownership.
+3. Rejects archived or missing connections.
+4. Compares the original dates against the database values.
+5. Rejects stale edits.
+6. Validates the proposed date pair.
+7. Updates only the validity timestamps and `updated_at`.
+8. Returns TRUE on success.
+
+**Important architectural decision:**
+
+Date-only changes do not increment:
+
+```text
+connection_version
+```
+
+They do not modify:
+
+- Flex Token.
+- Flex Query ID.
+- Account alias.
+- Broker identity.
+- Synchronization metadata.
+- Connection lifecycle state.
+
+This is intentional because token validity metadata does not change the broker connection configuration or invalidate an in-progress synchronization snapshot.
+
+## 3.4 RPC security
+
+All new wrappers:
+
+- Are owned by `postgres`.
+- Use `SECURITY DEFINER`.
+- Use an empty search path.
+- Have execution revoked from PUBLIC, anon, authenticated and service_role initially.
+- Grant execution only to `service_role`.
+
+Direct service-role execution of the old six-argument Create/Restore and Update overloads is revoked.
+
+**Important deployment dependency:** The application must use the new 8-argument Create/Restore and 11-argument Update RPCs. The old application code must not remain deployed after these permission changes.
+
+---
+
+# 4. SERVER-SIDE IMPLEMENTATION
+
+Modified:
+
+```text
+lib/server/brokers/brokerConnectionService.ts
+```
+
+New service input types:
+
+```ts
+interface TokenValidityInput {
+  flexTokenActivatedAt: string | null;
+  flexTokenExpiresAt: string | null;
+}
+```
+
+```ts
+interface TokenValidityUpdateInput
+  extends TokenValidityInput {
+  expectedFlexTokenActivatedAt: string | null;
+  expectedFlexTokenExpiresAt: string | null;
+}
+```
+
+The service now supports validity timestamps in:
+
+- Create/Restore.
+- Regular Edit.
+- Date-only update.
+
+RPC argument mapping was updated to match the new SQL signatures.
+
+The service also maps:
+
+```text
+P0001 → HTTP 409
+```
+
+This prevents stale edits from silently overwriting newer validity information.
+
+---
+
+# 5. API ROUTE CHANGES
+
+## 5.1 Create/Restore
+
+Modified:
+
+```text
+app/api/broker-connections/route.ts
+```
+
+The POST route now accepts:
+
+```text
+flexTokenActivatedAt
+flexTokenExpiresAt
+```
+
+Both timestamps are required for a new or restored token.
+
+The route validates:
+
+- Both values are present.
+- Both are valid timestamps.
+- Both use canonical UTC ISO timestamp formatting.
+- Expiration is later than activation.
+- Unexpected fields are rejected.
+
+The route passes both dates to the new 8-argument service operation.
+
+## 5.2 Regular Edit
+
+Modified:
+
+```text
+app/api/broker-connections/[brokerId]/route.ts
+```
+
+PATCH now supports validity-aware editing.
+
+New request fields include:
+
+```text
+updateTokenValidity
+flexTokenActivatedAt
+flexTokenExpiresAt
+expectedFlexTokenActivatedAt
+expectedFlexTokenExpiresAt
+```
+
+Behavior:
+
+- An ordinary alias or Query ID edit does not overwrite validity dates.
+- Token replacement requires new activation and expiration dates.
+- A validity update requires the expected original timestamps.
+- Expected and proposed date pairs are validated independently.
+- Stale updates return HTTP 409.
+- Existing token replacement behavior remains explicit.
+
+## 5.3 Dedicated date-only API
+
+New files:
+
+```text
+app/api/broker-connections/[brokerId]/token-validity/route.ts
+
+app/api/broker-connections/[brokerId]/token-validity/route.test.ts
+```
+
+Endpoint:
+
+```http
+PATCH /api/broker-connections/{brokerId}/token-validity
+```
+
+The endpoint:
+
+- Authenticates the user.
+- Validates the broker UUID.
+- Uses an 8 KB request-body limit.
+- Rejects malformed JSON and unexpected fields.
+- Requires expected and proposed validity timestamps.
+- Validates canonical UTC timestamps.
+- Validates both date pairs.
+- Calls the dedicated date-only service operation.
+- Maps stale updates to HTTP 409.
+- Returns sanitized errors.
+
+This keeps date-only updates separate from configuration edits.
+
+---
+
+# 6. TIMESTAMP HANDLING AND TIME ZONES
+
+The UI uses:
+
+```text
+datetime-local
+```
+
+with:
+
+```text
+step = 1
+```
+
+The user enters dates in browser local time.
+
+The application converts the selected local datetime to canonical UTC using:
+
+```ts
+new Date(value).toISOString()
+```
+
+The database stores:
+
+```text
+timestamptz
+```
+
+The UI converts stored timestamps back to local time for display.
+
+This was verified using the production database and the Edit Broker modal.
+
+**Canonical rule:**
+
+- Browser input: Local time.
+- API/service representation: UTC ISO timestamp.
+- Database storage: `timestamptz`.
+- User display: Browser local time.
+
+Do not derive an expiration date from activation or assume an activation period. Both dates must come from the IBKR information supplied by the user.
+
+---
+
+# 7. FRONTEND IMPLEMENTATION
+
+Modified:
+
+```text
+components/settings/broker-sync/EditBrokerModal.tsx
+
+components/settings/sections/BrokerSyncSettings.tsx
+```
+
+The Flex Web Service Credentials section now includes:
+
+- Flex Token.
+- Update Token action.
+- Activation Date.
+- Expiration Date.
+- Validity Remaining.
+- Token Status.
+
+The date inputs support seconds.
+
+The modal validates:
+
+- Both dates must be populated together.
+- Expiration must be later than activation.
+- Token replacement requires both dates.
+- Cancelling token replacement preserves the existing validity dates.
+
+The Broker Sync parent component now:
+
+- Loads both validity fields.
+- Populates them when editing an existing account.
+- Sends validity data when adding a connection.
+- Sends expected original dates for date-only edits.
+- Sends expected original dates for regular Edit validity updates.
+- Updates local state after successful saves.
+- Preserves existing dates when validity is not being updated.
+
+A no-op Save guard was also added.
+
+If the user opens Edit and makes no changes, the modal closes without calling the update RPC. This prevents unnecessary `connection_version` increments.
+
+---
+
+# 8. PRODUCTION DEPLOYMENT
+
+Production Supabase project:
+
+```text
+vybvulhekvirefnujijh
+```
+
+The new migration was applied successfully:
+
+```text
+20261228001131_broker_connection_token_validity
+```
+
+Migration verification:
+
+```bash
+npx supabase migration list --linked
+```
+
+Result:
+
+```text
+Local            | Remote
+-----------------|-----------------
+20261228001130   | 20261228001130
+20261228001131   | 20261228001131
+```
+
+The migration is confirmed in production.
+
+## 8.1 Local PostgreSQL validation limitation
+
+The following command was attempted:
+
+```bash
+npx supabase status
+```
+
+Result:
+
+```text
+failed to inspect container health:
+docker: command not found
+podman also not found
+```
+
+Docker Desktop and Podman are not installed.
+
+Therefore:
+
+- The SQL migration was statically reviewed.
+- Supabase successfully applied the migration remotely.
+- The remote migration history was confirmed.
+- A separate disposable local PostgreSQL execution test was not performed.
+
+Do not claim that local database runtime validation was completed.
+
+**Important environment rule:** `.env.local` points to the production Supabase project. The localhost application therefore performs real production database operations. Do not assume localhost means an isolated database.
+
+---
+
+# 9. AUTOMATED VALIDATION
+
+The following complete validation command was executed successfully:
+
+```bash
+npx tsc --noEmit &&
+npx vitest run &&
+npm run build &&
+git diff --check
+```
+
+Final results:
+
+```text
+Test Files  18 passed (18)
+Tests       203 passed (203)
+```
+
+Specific new route coverage:
+
+```text
+POST /api/broker-connections
+18 tests passed
+
+PATCH /api/broker-connections/[brokerId]
+23 tests passed
+
+PATCH /api/broker-connections/[brokerId]/token-validity
+23 tests passed
+```
+
+Other existing tests also passed.
+
+TypeScript:
+
+```text
+npx tsc --noEmit
+PASSED
+```
+
+Production build:
+
+```text
+npm run build
+PASSED
+```
+
+The build includes the new route:
+
+```text
+/api/broker-connections/[brokerId]/token-validity
+```
+
+Whitespace validation:
+
+```text
+git diff --check
+PASSED
+```
+
+One expected test log appeared:
+
+```text
+FLEX TOKEN DATABASE LOOKUP FAILED: XX000
+```
+
+This is generated by a test deliberately verifying that database errors are not exposed to clients. The test passed.
+
+---
+
+# 10. PRODUCTION DATABASE SMOKE TESTING
+
+The new functionality was tested through the local development application connected to the production Supabase database.
+
+## 10.1 Initial account state
+
+The initial query showed four active IBKR connections.
+
+All four had NULL validity timestamps.
+
+```text
+Margin Account
+TFSA Account
+ibkr
+new margin
+```
+
+## 10.2 TFSA date-only persistence
+
+The TFSA account was updated first.
+
+The user entered the activation and expiration dates without replacing the Flex Token or changing the account configuration.
+
+Database result:
+
+```text
+Account: TFSA Account
+
+flex_token_activated_at:
+2026-12-22 23:01:16+00
+
+flex_token_expires_at:
+2027-12-23 23:00:41+00
+
+connection_version:
+3
+```
+
+Verified:
+
+- Activation timestamp persisted.
+- Expiration timestamp persisted.
+- Dates were stored in UTC.
+- Connection version remained 3.
+- Other broker accounts remained unchanged.
+
+The UI screenshot also showed the timestamps converted to browser local time.
+
+## 10.3 Margin Account date-only persistence
+
+The Margin Account was subsequently updated.
+
+Database result:
+
+```text
+Account: Margin Account
+
+flex_token_activated_at:
+2026-12-22 23:01:30+00
+
+flex_token_expires_at:
+2027-12-23 23:00:42+00
+
+connection_version:
+1
+```
+
+Verified:
+
+- Activation timestamp persisted.
+- Expiration timestamp persisted.
+- Dates were stored in UTC.
+- Connection version remained 1.
+- TFSA dates remained unchanged.
+- Other broker accounts remained unchanged.
+
+## 10.4 Final account validity state
+
+| Account | Activation | Expiration | Connection version |
+|---|---|---|---:|
+| Margin Account | Saved | Saved | 1 |
+| TFSA Account | Saved | Saved | 3 |
+| ibkr | NULL | NULL | 1 |
+| new margin | NULL | NULL | 1 |
+
+**Result: DATE-ONLY PERSISTENCE PASSED FOR BOTH TEST ACCOUNTS.**
+
+The test confirms that validity metadata can be changed independently without incrementing the connection version or affecting other broker connections.
+
+No live Flex Token replacement was performed during this smoke test.
+
+---
+
+# 11. CURRENT UI BEHAVIOR — DEFERRED FUNCTIONALITY
+
+The current credentials section displays:
+
+```text
+Validity Remaining: Unknown
+
+Token Status: Not Verified
+```
+
+Both are currently placeholders.
+
+The date persistence work is complete, but these two behaviors have not yet been implemented.
+
+## 11.1 Validity Remaining — NEXT TASK
+
+This should be dynamically calculated from:
+
+```text
+flex_token_expires_at
+```
+
+It should not be stored as a separate database value.
+
+Proposed behavior:
+
+| Condition | Display |
+|---|---|
+| More than 30 days remaining | Number of days remaining |
+| 30 days or fewer | Expiring soon |
+| Expiration date passed | Expired |
+| No expiration timestamp | Unknown |
+
+The calculation must use the current time and the stored expiration timestamp.
+
+It must not depend on a manually refreshed database value.
+
+Potential future refinement:
+
+- Use a clear warning treatment for soon-to-expire credentials.
+- Use an expired state for past expiration dates.
+- Avoid showing misleading countdown values when dates are missing.
+
+## 11.2 Token Status — NEXT TASK
+
+Token Status must represent actual IBKR verification, not simply whether the recorded validity dates are populated.
+
+A token with valid dates is not automatically a verified token.
+
+Proposed status behavior:
+
+| Status | Meaning |
+|---|---|
+| Not Verified | No successful verification recorded |
+| Verified | IBKR accepted the credentials during verification |
+| Verification Failed | IBKR explicitly rejected the credentials |
+| Expired | Recorded expiration date has passed |
+
+Important design distinction:
+
+- Validity Remaining is calculated from the expiration timestamp.
+- Token Status must reflect actual credential verification.
+
+A temporary IBKR outage or network error must not automatically be classified as an invalid token.
+
+A future implementation should consider storing the last successful verification timestamp and the last verification result.
+
+**No verification-status columns were added in this migration.**
+
+No automatic token verification or notification system was implemented.
+
+---
+
+# 12. UI REFINEMENT — DEFERRED
+
+The Flex Web Service Credentials section was reviewed in the screenshot captured during this session.
+
+A small UI refinement is still required.
+
+The exact visual adjustment has not yet been finalized.
+
+Next session:
+
+- Revisit the credentials section.
+- Review spacing, alignment and presentation.
+- Make the requested small UI change.
+- Preserve the existing premium dark-theme design.
+- Keep component styling consistent with the Settings redesign.
+
+Do not redesign the whole Settings page or change unrelated Broker Sync functionality.
+
+---
+
+# 13. GIT AND APPLICATION DEPLOYMENT STATUS
+
+The following files were modified:
+
+```text
+app/api/broker-connections/[brokerId]/route.test.ts
+
+app/api/broker-connections/[brokerId]/route.ts
+
+app/api/broker-connections/route.test.ts
+
+app/api/broker-connections/route.ts
+
+components/settings/broker-sync/EditBrokerModal.tsx
+
+components/settings/sections/BrokerSyncSettings.tsx
+
+lib/server/brokers/brokerConnectionService.ts
+```
+
+New files:
+
+```text
+app/api/broker-connections/[brokerId]/token-validity/route.ts
+
+app/api/broker-connections/[brokerId]/token-validity/route.test.ts
+```
+
+New migration:
+
+```text
+supabase/migrations/20261228001131_broker_connection_token_validity.sql
+```
+
+Last reported Git status:
+
+```text
+M  app/api/broker-connections/[brokerId]/route.test.ts
+M  app/api/broker-connections/[brokerId]/route.ts
+M  app/api/broker-connections/route.test.ts
+M  app/api/broker-connections/route.ts
+M  components/settings/broker-sync/EditBrokerModal.tsx
+M  components/settings/sections/BrokerSyncSettings.tsx
+M  lib/server/brokers/brokerConnectionService.ts
+A  supabase/migrations/20261228001131_broker_connection_token_validity.sql
+?? app/api/broker-connections/[brokerId]/token-validity/route.test.ts
+?? app/api/broker-connections/[brokerId]/token-validity/route.ts
+```
+
+`git diff --check` passed.
+
+At the end of the session:
+
+- The database migration was applied to production.
+- Application code changes had not yet been committed.
+- Application code changes had not yet been pushed to GitHub.
+- A new Vercel deployment containing these application changes had not yet been confirmed.
+
+**CRITICAL DEPLOYMENT COMPATIBILITY ISSUE:**
+
+The new migration revokes `service_role` execution on the legacy six-argument Create/Restore and Update RPCs.
+
+The previously deployed application uses the old lifecycle service implementation.
+
+The updated local application now calls the new validity-aware RPC overloads.
+
+Therefore, the old deployed Vercel application may fail on broker Add, Edit, and Restore operations until the updated application code is deployed.
+
+This is a deployment dependency introduced by the migration and must be resolved first in the next session.
+
+Do not assume the successful local UI smoke tests mean the updated UI/API code is already running on Vercel.
+
+---
+
+# 14. NEXT SESSION — PRIORITIZED TASKS
+
+## PRIORITY 1 — Deploy the updated application code safely
+
+Before relying on production Broker Sync:
+
+1. Review the complete current Git diff.
+2. Ensure the new migration is included in the intended commit.
+3. Include `docs/notes.md` when staging.
+4. Confirm the updated service calls match the deployed SQL RPC signatures.
+5. Run TypeScript, full Vitest suite, production build and `git diff --check`.
+6. Commit and push the application changes.
+7. Verify Vercel deployment.
+8. Test production Add/Edit behavior after deployment.
+
+Do not apply migration `20261228001131` again. It is already applied.
+
+## PRIORITY 2 — Implement Validity Remaining
+
+Implement the dynamic expiration countdown.
+
+Use the existing persisted expiration timestamp.
+
+Do not introduce unnecessary database fields.
+
+## PRIORITY 3 — Implement Token Status
+
+Design and implement actual IBKR credential verification status.
+
+Keep it separate from date validity.
+
+Do not mark tokens Verified just because their dates are valid.
+
+Consider recording last verification time and result.
+
+Handle temporary service failures separately from definitive credential rejection.
+
+## PRIORITY 4 — Small credentials UI refinement
+
+Review the screenshot and complete the outstanding visual adjustment.
+
+Preserve the premium dark theme and current component structure.
+
+## PRIORITY 5 — Final verification
+
+After implementation:
+
+```bash
+npx tsc --noEmit
+npx vitest run
+npm run build
+git diff --check
+```
+
+Then perform production smoke testing for:
+
+- Persisted activation and expiration dates.
+- Date-only updates.
+- Unchanged `connection_version`.
+- Ordinary alias and Query ID edits preserving dates.
+- Flex Token replacement requiring both dates.
+- Validity Remaining calculation.
+- Token Status behavior.
+- Browser local-time display.
+- UTC database storage.
+
+---
+
+# 15. DEVELOPMENT RULES AND ARCHITECTURAL DECISIONS
+
+1. `public.broker_connections` remains the canonical source for broker connection configuration and validity timestamps.
+2. Never write validity columns directly from authenticated clients.
+3. Use the privileged RPC service for lifecycle and validity mutations.
+4. Keep the Flex Token out of ordinary authenticated database reads.
+5. Do not derive token expiration from activation.
+6. Both activation and expiration must be supplied together.
+7. Expiration must be later than activation.
+8. Date-only changes must not increment `connection_version`.
+9. Ordinary account edits must preserve existing validity dates.
+10. Token replacement requires both new validity dates.
+11. Use expected timestamps to reject stale concurrent validity updates.
+12. Convert browser local input to UTC before sending to the API.
+13. Display stored timestamps in browser local time.
+14. Do not treat recorded validity dates as proof that an IBKR token is valid.
+15. Keep validity countdown and credential verification as separate concepts.
+16. Preserve existing broker lifecycle and synchronization safeguards.
+17. Review SQL RPC permissions whenever changing function signatures or overloads.
+18. Remember that localhost currently connects to production Supabase.
+19. Do not run `npx supabase db push --linked` without reviewing the exact pending migration.
+20. Preserve unrelated changes and include `docs/notes.md` when staging project work.
+
+---
+
+# 16. FINAL CHECKPOINT
+
+**Completed in this session:**
+
+- New token activation and expiration database columns.
+- Database validity constraint.
+- Column-level permission restrictions.
+- Validity-aware Create/Restore RPC.
+- Validity-aware Update RPC.
+- Dedicated date-only update RPC.
+- Optimistic concurrency protection.
+- API route validation.
+- Service-layer RPC integration.
+- Edit Broker modal date inputs.
+- Local-time and UTC conversion.
+- No-op Save guard.
+- Production migration successfully applied.
+- Remote migration history confirmed.
+- TFSA date persistence verified.
+- Margin Account date persistence verified.
+- Date-only updates confirmed not to increment connection versions.
+- TypeScript passed.
+- 203 automated tests passed.
+- Production build passed.
+- Git whitespace validation passed.
+
+**Still outstanding:**
+
+- Deploy the updated application code to Vercel.
+- Implement Validity Remaining.
+- Implement real Token Status verification.
+- Complete the small Flex Credentials UI refinement.
+
+**NEXT SESSION STARTING POINT:**
+
+First resolve the application deployment compatibility issue caused by the new RPC permissions.
+
+Then implement Validity Remaining, Token Status, and the remaining UI refinement.
+
+**Do not rebuild the completed date-persistence architecture unless a specific defect is identified.**
+
+**END OF DECEMBER 28 ADDENDUM**

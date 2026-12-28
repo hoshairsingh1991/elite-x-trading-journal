@@ -69,6 +69,12 @@ interface EditBrokerModalProps {
   flexToken: string;
   onFlexTokenChange: (value: string) => void;
 
+  flexTokenActivatedAt: string;
+onFlexTokenActivatedAtChange: (value: string) => void;
+
+flexTokenExpiresAt: string;
+onFlexTokenExpiresAtChange: (value: string) => void;
+
   showFlexToken: boolean;
   onToggleFlexToken: () => Promise<void>;
 
@@ -79,6 +85,8 @@ interface EditBrokerModalProps {
   onClose: () => void;
 onSave: (options: {
   replaceFlexToken: boolean;
+  flexTokenActivatedAt: string;
+  flexTokenExpiresAt: string;
 }) => Promise<void>;
 }
 
@@ -99,6 +107,45 @@ function formatLastSyncAt(value: string | null): string {
     hour: "numeric",
     minute: "2-digit",
   }).format(date);
+}
+
+function formatLocalDateTimeInput(value: string): string {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (!Number.isFinite(date.getTime())) {
+    return "";
+  }
+
+  const pad = (value: number) =>
+    String(value).padStart(2, "0");
+
+  return [
+    date.getFullYear(),
+    "-",
+    pad(date.getMonth() + 1),
+    "-",
+    pad(date.getDate()),
+    "T",
+    pad(date.getHours()),
+    ":",
+    pad(date.getMinutes()),
+    ":",
+    pad(date.getSeconds()),
+  ].join("");
+}
+
+function localDateTimeInputToUtc(value: string): string {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (!Number.isFinite(date.getTime())) {
+    return "";
+  }
+
+  return date.toISOString();
 }
 
 function getDiagnosticStatusPresentation(
@@ -149,6 +196,10 @@ export default function EditBrokerModal({
   onQueryIdChange,
   flexToken,
   onFlexTokenChange,
+  flexTokenActivatedAt,
+  onFlexTokenActivatedAtChange,
+  flexTokenExpiresAt,
+  onFlexTokenExpiresAtChange,
   showFlexToken,
   onToggleFlexToken,
   onTestConnection,
@@ -174,6 +225,11 @@ const [
 
 const flexTokenInputRef = useRef<HTMLInputElement>(null);
 const testRequestIdRef = useRef(0);
+
+const previousTokenValidityRef = useRef<{
+  activatedAt: string;
+  expiresAt: string;
+} | null>(null);
 
 useEffect(() => {
   // Invalidate any test started with the previous configuration.
@@ -243,13 +299,53 @@ const handleSave = async () => {
     return;
   }
 
+const hasActivationDate =
+  Boolean(flexTokenActivatedAt);
+
+const hasExpirationDate =
+  Boolean(flexTokenExpiresAt);
+
+// Both dates must be entered together.
+if (hasActivationDate !== hasExpirationDate) {
+  setSaveError(
+    "Please provide both token activation and expiration dates."
+  );
+  return;
+}
+
+// New connections and replacement tokens require both dates.
+if (
+  replaceFlexToken &&
+  (!hasActivationDate || !hasExpirationDate)
+) {
+  setSaveError(
+    "Token activation and expiration dates are required."
+  );
+  return;
+}
+
+// Expiration must be later than activation.
+if (
+  hasActivationDate &&
+  hasExpirationDate &&
+  Date.parse(flexTokenExpiresAt) <=
+    Date.parse(flexTokenActivatedAt)
+) {
+  setSaveError(
+    "Token expiration must be later than activation."
+  );
+  return;
+}
+
   setIsSaving(true);
   setSaveError(null);
 
   try {
-    await onSave({
-      replaceFlexToken,
-    });
+await onSave({
+  replaceFlexToken,
+  flexTokenActivatedAt,
+  flexTokenExpiresAt,
+});
   } catch (error) {
     console.error(
       "FAILED TO SAVE BROKER CONNECTION:",
@@ -408,7 +504,7 @@ const displayBrokerName =
   "
 style={{
   width: "min(960px, calc(100vw - 64px))",
-  height: "min(730px, calc(100vh - 64px))",
+  height: "min(740px, calc(100vh - 64px))",
 }}
 >
         {/* ================================================= */}
@@ -932,49 +1028,88 @@ style={{
       <button
         type="button"
         onClick={() => {
+          // =========================================
+          // START TOKEN REPLACEMENT
+          // =========================================
+
           if (!isTokenReplacementMode) {
+            // Preserve existing validity dates.
+            previousTokenValidityRef.current = {
+              activatedAt: flexTokenActivatedAt,
+              expiresAt: flexTokenExpiresAt,
+            };
+
+            // Hide the saved token if currently visible.
             if (showFlexToken) {
               void onToggleFlexToken();
             }
 
+            // Clear old token and validity information.
             onFlexTokenChange("");
+            onFlexTokenActivatedAtChange("");
+            onFlexTokenExpiresAtChange("");
+
             setIsTokenReplacementMode(true);
+
             flexTokenInputRef.current?.focus();
+
             return;
           }
 
+          // =========================================
+          // CANCEL TOKEN REPLACEMENT
+          // =========================================
+
+          const previousValidity =
+            previousTokenValidityRef.current;
+
+          // Restore original validity dates.
+          if (previousValidity) {
+            onFlexTokenActivatedAtChange(
+              previousValidity.activatedAt
+            );
+
+            onFlexTokenExpiresAtChange(
+              previousValidity.expiresAt
+            );
+          }
+
+          previousTokenValidityRef.current = null;
+
           onFlexTokenChange("");
+
           setIsTokenReplacementMode(false);
         }}
-style={{
-  padding: "0 16px",
-  height: "36px",
-  minWidth: "116px",
-}}
-className="
-  shrink-0
-  rounded-[8px]
-  border
-  border-white/[0.14]
-  bg-white/[0.02]
-  text-[12px]
-  font-medium
-  text-slate-300
-  transition-all
-  duration-200
-  hover:border-blue-400/60
-  hover:bg-blue-500/20
-  hover:text-blue-300
-  focus-visible:outline-none
-  focus-visible:ring-2
-  focus-visible:ring-blue-500/40
-"
+        style={{
+          padding: "0 16px",
+          height: "36px",
+          minWidth: "116px",
+        }}
+        className="
+          shrink-0
+          rounded-[8px]
+          border
+          border-white/[0.14]
+          bg-white/[0.02]
+          text-[12px]
+          font-medium
+          text-slate-300
+          transition-all
+          duration-200
+          hover:border-blue-400/60
+          hover:bg-blue-500/20
+          hover:text-blue-300
+          focus-visible:outline-none
+          focus-visible:ring-2
+          focus-visible:ring-blue-500/40
+        "
       >
         {isTokenReplacementMode
           ? "Cancel Update"
           : "Update Token"}
       </button>
     )}
+
   </div>
 </div>
 
@@ -1023,9 +1158,36 @@ className="
               Activation Date
             </p>
 
-            <p className="mt-1 text-[12px] font-semibold text-slate-200">
-              Not recorded
-            </p>
+            <input
+  id="flex-token-activated-at"
+  type="datetime-local"
+  step="1"
+  aria-label="Flex token activation date and time"
+  value={formatLocalDateTimeInput(flexTokenActivatedAt)}
+  onChange={(event) =>
+    onFlexTokenActivatedAtChange(
+      localDateTimeInputToUtc(event.target.value)
+    )
+  }
+  className="
+    mt-1
+    h-[34px]
+    w-full
+    min-w-0
+    rounded-[8px]
+    border
+    border-white/[0.10]
+    bg-[#050C18]
+    px-2
+    text-[11px]
+    font-semibold
+    text-slate-200
+    outline-none
+    focus:border-blue-500/60
+    focus:ring-1
+    focus:ring-blue-500/20
+  "
+/>
           </div>
         </div>
 
@@ -1051,9 +1213,36 @@ className="
               Expiration Date
             </p>
 
-            <p className="mt-1 text-[12px] font-semibold text-slate-200">
-              Not recorded
-            </p>
+            <input
+  id="flex-token-expires-at"
+  type="datetime-local"
+  step="1"
+  aria-label="Flex token expiration date and time"
+  value={formatLocalDateTimeInput(flexTokenExpiresAt)}
+  onChange={(event) =>
+    onFlexTokenExpiresAtChange(
+      localDateTimeInputToUtc(event.target.value)
+    )
+  }
+  className="
+    mt-1
+    h-[34px]
+    w-full
+    min-w-0
+    rounded-[8px]
+    border
+    border-white/[0.10]
+    bg-[#050C18]
+    px-2
+    text-[11px]
+    font-semibold
+    text-slate-200
+    outline-none
+    focus:border-blue-500/60
+    focus:ring-1
+    focus:ring-blue-500/20
+  "
+/>
           </div>
         </div>
 

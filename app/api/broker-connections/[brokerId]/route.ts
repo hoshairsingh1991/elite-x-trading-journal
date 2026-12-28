@@ -111,6 +111,46 @@ function readRequiredString(
   return normalized;
 }
 
+
+function readNullableUtcTimestamp(
+  value: unknown
+):
+  | { valid: true; value: string | null }
+  | { valid: false; value: null } {
+  if (value === null) {
+    return {
+      valid: true,
+      value: null,
+    };
+  }
+
+  if (typeof value !== "string") {
+    return {
+      valid: false,
+      value: null,
+    };
+  }
+
+  const normalized = value.trim();
+  const date = new Date(normalized);
+
+  if (
+    !normalized ||
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString() !== normalized
+  ) {
+    return {
+      valid: false,
+      value: null,
+    };
+  }
+
+  return {
+    valid: true,
+    value: normalized,
+  };
+}
+
 // ============================================================
 // PATCH — EDIT BROKER CONNECTION
 // ============================================================
@@ -176,11 +216,16 @@ export async function PATCH(
 
   const input = body as Record<string, unknown>;
 
-  const allowedFields = new Set([
-    "accountAlias",
-    "flexQueryId",
-    "flexToken",
-  ]);
+const allowedFields = new Set([
+  "accountAlias",
+  "flexQueryId",
+  "flexToken",
+  "updateTokenValidity",
+  "flexTokenActivatedAt",
+  "flexTokenExpiresAt",
+  "expectedFlexTokenActivatedAt",
+  "expectedFlexTokenExpiresAt",
+]);
 
   if (
     Object.keys(input).some(
@@ -258,17 +303,261 @@ export async function PATCH(
     }
   }
 
+  let updateTokenValidity = false;
+
+  let flexTokenActivatedAt: string | null = null;
+  let flexTokenExpiresAt: string | null = null;
+
+  let expectedFlexTokenActivatedAt: string | null = null;
+let expectedFlexTokenExpiresAt: string | null = null;
+
+  const hasActivationDate =
+    Object.prototype.hasOwnProperty.call(
+      input,
+      "flexTokenActivatedAt"
+    );
+
+  const hasExpirationDate =
+    Object.prototype.hasOwnProperty.call(
+      input,
+      "flexTokenExpiresAt"
+    );
+
+  const hasValidityDates =
+    hasActivationDate || hasExpirationDate;
+
+  if (
+    Object.prototype.hasOwnProperty.call(
+      input,
+      "updateTokenValidity"
+    )
+  ) {
+    if (typeof input.updateTokenValidity !== "boolean") {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Invalid token validity update flag.",
+        },
+        400
+      );
+    }
+
+    updateTokenValidity = input.updateTokenValidity;
+  }
+
+  if (
+  !updateTokenValidity &&
+  (
+    Object.prototype.hasOwnProperty.call(
+      input,
+      "expectedFlexTokenActivatedAt"
+    ) ||
+    Object.prototype.hasOwnProperty.call(
+      input,
+      "expectedFlexTokenExpiresAt"
+    )
+  )
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Expected validity dates are only allowed when updating token validity.",
+    },
+    400
+  );
+}
+
+  if (hasValidityDates !== updateTokenValidity) {
+    return jsonResponse(
+      {
+        success: false,
+        error: "Token validity fields must be explicitly enabled for updates.",
+      },
+      400
+    );
+  }
+
+  if (flexToken && !updateTokenValidity) {
+    return jsonResponse(
+      {
+        success: false,
+        error: "A replacement Flex Token requires updated validity information.",
+      },
+      400
+    );
+  }
+
+  if (updateTokenValidity) {
+    if (!hasActivationDate || !hasExpirationDate) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Both token validity fields are required.",
+        },
+        400
+      );
+    }
+
+    const hasExpectedActivationDate =
+  Object.prototype.hasOwnProperty.call(
+    input,
+    "expectedFlexTokenActivatedAt"
+  );
+
+const hasExpectedExpirationDate =
+  Object.prototype.hasOwnProperty.call(
+    input,
+    "expectedFlexTokenExpiresAt"
+  );
+
+if (!hasExpectedActivationDate || !hasExpectedExpirationDate) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Both expected validity dates are required.",
+    },
+    400
+  );
+}
+
+const expectedActivationResult =
+  readNullableUtcTimestamp(
+    input.expectedFlexTokenActivatedAt
+  );
+
+const expectedExpirationResult =
+  readNullableUtcTimestamp(
+    input.expectedFlexTokenExpiresAt
+  );
+
+if (
+  !expectedActivationResult.valid ||
+  !expectedExpirationResult.valid
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Invalid expected token validity timestamps.",
+    },
+    400
+  );
+}
+
+expectedFlexTokenActivatedAt =
+  expectedActivationResult.value;
+
+expectedFlexTokenExpiresAt =
+  expectedExpirationResult.value;
+
+if (
+  (expectedFlexTokenActivatedAt === null) !==
+  (expectedFlexTokenExpiresAt === null)
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Both expected validity dates must be supplied together.",
+    },
+    400
+  );
+}
+
+if (
+  expectedFlexTokenActivatedAt !== null &&
+  expectedFlexTokenExpiresAt !== null &&
+  Date.parse(expectedFlexTokenExpiresAt) <=
+    Date.parse(expectedFlexTokenActivatedAt)
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Expected expiration must be later than activation.",
+    },
+    400
+  );
+}
+
+    const activationResult =
+      readNullableUtcTimestamp(
+        input.flexTokenActivatedAt
+      );
+
+    const expirationResult =
+      readNullableUtcTimestamp(
+        input.flexTokenExpiresAt
+      );
+
+    if (!activationResult.valid || !expirationResult.valid) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Invalid token validity timestamps.",
+        },
+        400
+      );
+    }
+
+    flexTokenActivatedAt = activationResult.value;
+    flexTokenExpiresAt = expirationResult.value;
+
+    if (
+      (flexTokenActivatedAt === null) !==
+      (flexTokenExpiresAt === null)
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Both validity dates must be supplied together.",
+        },
+        400
+      );
+    }
+
+    if (
+      flexTokenActivatedAt !== null &&
+      flexTokenExpiresAt !== null &&
+      Date.parse(flexTokenExpiresAt) <=
+        Date.parse(flexTokenActivatedAt)
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Token expiration must be later than activation.",
+        },
+        400
+      );
+    }
+
+    if (
+      flexToken &&
+      (!flexTokenActivatedAt || !flexTokenExpiresAt)
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Replacing a Flex Token requires both validity dates.",
+        },
+        400
+      );
+    }
+  }
+
   try {
     const connectionVersion =
-      await updateBrokerConnection(
-        authentication.userId,
-        brokerId,
-        {
-          accountAlias,
-          flexQueryId,
-          flexToken,
-        }
-      );
+await updateBrokerConnection(
+  authentication.userId,
+  brokerId,
+  {
+    accountAlias,
+    flexQueryId,
+    flexToken,
+    updateTokenValidity,
+    expectedFlexTokenActivatedAt,
+    expectedFlexTokenExpiresAt,
+    flexTokenActivatedAt,
+    flexTokenExpiresAt,
+  }
+);
 
     return jsonResponse({
       success: true,
@@ -285,7 +574,7 @@ export async function PATCH(
       );
     }
 
-console.error("BROKER CONNECTION UPDATE FAILED.");
+    console.error("BROKER CONNECTION UPDATE FAILED.");
 
     return jsonResponse(
       {

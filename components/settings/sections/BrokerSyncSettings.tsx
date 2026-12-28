@@ -83,6 +83,16 @@ const [
   ] = useState("");
 
   const [
+  editFlexTokenActivatedAt,
+  setEditFlexTokenActivatedAt,
+] = useState("");
+
+const [
+  editFlexTokenExpiresAt,
+  setEditFlexTokenExpiresAt,
+] = useState("");
+
+  const [
   editBrokerAccountId,
   setEditBrokerAccountId,
 ] = useState("");
@@ -315,9 +325,14 @@ const handleTestConnection = async (
 
 const handleSaveBroker = async ({
   replaceFlexToken,
+  flexTokenActivatedAt,
+  flexTokenExpiresAt,
 }: {
   replaceFlexToken: boolean;
+  flexTokenActivatedAt: string;
+  flexTokenExpiresAt: string;
 }) => {
+
   // =====================================
   // AUTHENTICATE USER SESSION
   // =====================================
@@ -347,6 +362,51 @@ const handleSaveBroker = async ({
   const newFlexToken = editFlexToken.trim();
 
   // =====================================
+// DETECT WHAT CHANGED
+// =====================================
+
+const toTimestamp = (
+  value: string | null | undefined
+): number | null => {
+  if (!value) return null;
+
+  const timestamp = Date.parse(value);
+
+  return Number.isFinite(timestamp)
+    ? timestamp
+    : null;
+};
+
+const validityDatesChanged =
+  toTimestamp(flexTokenActivatedAt) !==
+    toTimestamp(selectedBroker?.flex_token_activated_at) ||
+  toTimestamp(flexTokenExpiresAt) !==
+    toTimestamp(selectedBroker?.flex_token_expires_at);
+
+const brokerSettingsChanged =
+  isAddMode ||
+  accountAlias !== selectedBroker?.account_alias ||
+  flexQueryId !== selectedBroker?.flex_query_id;
+
+const isDateOnlyUpdate =
+  !isAddMode &&
+  !replaceFlexToken &&
+  !brokerSettingsChanged &&
+  validityDatesChanged;
+
+  if (
+  !isAddMode &&
+  !replaceFlexToken &&
+  !brokerSettingsChanged &&
+  !validityDatesChanged
+) {
+  setIsEditModalOpen(false);
+  setShowFlexToken(false);
+  setEditFlexToken("");
+  return;
+}
+
+  // =====================================
   // VALIDATE FORM
   // =====================================
 
@@ -372,22 +432,77 @@ const handleSaveBroker = async ({
   // BUILD REQUEST
   // =====================================
 
+const toUtcTimestampOrNull = (
+  value: string | null | undefined
+): string | null => {
+    if (!value) return null;
+
+    const date = new Date(value);
+
+    if (!Number.isFinite(date.getTime())) {
+      throw new Error("Invalid token validity date.");
+    }
+
+    return date.toISOString();
+  };
+
+  const activationTimestamp =
+    toUtcTimestampOrNull(flexTokenActivatedAt);
+
+  const expirationTimestamp =
+    toUtcTimestampOrNull(flexTokenExpiresAt);
+
+  const updateTokenValidity =
+    replaceFlexToken || validityDatesChanged;
+
   const endpoint = isAddMode
     ? "/api/broker-connections"
-    : `/api/broker-connections/${selectedBroker.id}`;
+    : isDateOnlyUpdate
+      ? `/api/broker-connections/${selectedBroker.id}/token-validity`
+      : `/api/broker-connections/${selectedBroker.id}`;
 
-  const requestBody = isAddMode
+const requestBody = isAddMode
+  ? {
+      accountAlias,
+      brokerAccountId,
+      flexQueryId,
+      flexToken: newFlexToken,
+      flexTokenActivatedAt: activationTimestamp,
+      flexTokenExpiresAt: expirationTimestamp,
+    }
+  : isDateOnlyUpdate
     ? {
-        accountAlias,
-        brokerAccountId,
-        flexQueryId,
-        flexToken: newFlexToken,
+        expectedFlexTokenActivatedAt:
+          toUtcTimestampOrNull(
+            selectedBroker.flex_token_activated_at
+          ),
+        expectedFlexTokenExpiresAt:
+          toUtcTimestampOrNull(
+            selectedBroker.flex_token_expires_at
+          ),
+        flexTokenActivatedAt: activationTimestamp,
+        flexTokenExpiresAt: expirationTimestamp,
       }
     : {
         accountAlias,
         flexQueryId,
+        updateTokenValidity,
         ...(replaceFlexToken
           ? { flexToken: newFlexToken }
+          : {}),
+        ...(updateTokenValidity
+          ? {
+              expectedFlexTokenActivatedAt:
+                toUtcTimestampOrNull(
+                  selectedBroker.flex_token_activated_at
+                ),
+              expectedFlexTokenExpiresAt:
+                toUtcTimestampOrNull(
+                  selectedBroker.flex_token_expires_at
+                ),
+              flexTokenActivatedAt: activationTimestamp,
+              flexTokenExpiresAt: expirationTimestamp,
+            }
           : {}),
       };
 
@@ -459,6 +574,8 @@ if (
       account_alias: accountAlias,
       broker_account_id: brokerAccountId,
       flex_query_id: flexQueryId,
+      flex_token_activated_at: activationTimestamp,
+      flex_token_expires_at: expirationTimestamp,
       is_active: true,
       created_at: now,
       updated_at: now,
@@ -489,6 +606,8 @@ if (
         account_alias,
         broker_account_id,
         flex_query_id,
+        flex_token_activated_at,
+        flex_token_expires_at,
         is_active,
         created_at,
         updated_at,
@@ -525,6 +644,12 @@ if (
               ...broker,
               account_alias: accountAlias,
               flex_query_id: flexQueryId,
+              ...(updateTokenValidity
+                ? {
+                    flex_token_activated_at: activationTimestamp,
+                    flex_token_expires_at: expirationTimestamp,
+                  }
+                : {}),
             }
           : broker
       )
@@ -711,6 +836,8 @@ useEffect(() => {
         account_alias,
         broker_account_id,
         flex_query_id,
+        flex_token_activated_at,
+        flex_token_expires_at,
         is_active,
         created_at,
         updated_at,
@@ -926,6 +1053,8 @@ onClick={() => {
   setEditAccountAlias("");
   setEditQueryId("");
   setEditFlexToken("");
+  setEditFlexTokenActivatedAt("");
+  setEditFlexTokenExpiresAt("");
   setEditBrokerAccountId("");
   setShowFlexToken(false);
   setIsEditModalOpen(true);
@@ -1285,6 +1414,13 @@ onClick={() => {
   setEditAccountAlias(connection.account_alias || "");
   setEditBrokerAccountId(connection.broker_account_id || "");
   setEditQueryId(connection.flex_query_id || "");
+    setEditFlexTokenActivatedAt(
+    connection.flex_token_activated_at ?? ""
+  );
+
+  setEditFlexTokenExpiresAt(
+    connection.flex_token_expires_at ?? ""
+  );
   setEditFlexToken("");
   setShowFlexToken(false);
   setIsEditModalOpen(true);
@@ -1387,7 +1523,7 @@ onClick={() => {
 
 <div
   className="
-    rounded-3xl
+    rounded-[8px]
     border
     border-white/10
     bg-[#0B1220]
@@ -1524,7 +1660,7 @@ onClick={() => {
 
 <div
   className="
-    rounded-3xl
+    rounded-[8px]
     border
     border-white/10
     bg-[#0B1220]
@@ -1718,6 +1854,12 @@ onClick={() => {
 
   flexToken={editFlexToken}
   onFlexTokenChange={setEditFlexToken}
+
+  flexTokenActivatedAt={editFlexTokenActivatedAt}
+  onFlexTokenActivatedAtChange={setEditFlexTokenActivatedAt}
+
+  flexTokenExpiresAt={editFlexTokenExpiresAt}
+  onFlexTokenExpiresAtChange={setEditFlexTokenExpiresAt}
 
   showFlexToken={showFlexToken}
   onToggleFlexToken={handleToggleFlexToken}

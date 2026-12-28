@@ -98,6 +98,27 @@ function readRequiredString(
   return normalized;
 }
 
+function readRequiredUtcTimestamp(
+  value: unknown
+): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim();
+  const date = new Date(normalized);
+
+  if (
+    !normalized ||
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString() !== normalized
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
 export async function POST(request: Request) {
   const authentication = await authenticateRequest(request);
 
@@ -144,12 +165,14 @@ export async function POST(request: Request) {
 
   const input = body as Record<string, unknown>;
 
-  const allowedFields = new Set([
-    "accountAlias",
-    "brokerAccountId",
-    "flexQueryId",
-    "flexToken",
-  ]);
+const allowedFields = new Set([
+  "accountAlias",
+  "brokerAccountId",
+  "flexQueryId",
+  "flexToken",
+  "flexTokenActivatedAt",
+  "flexTokenExpiresAt",
+]);
 
   if (
     Object.keys(input).some(
@@ -185,6 +208,31 @@ export async function POST(request: Request) {
     256
   );
 
+  const flexTokenActivatedAt =
+  readRequiredUtcTimestamp(
+    input.flexTokenActivatedAt
+  );
+
+const flexTokenExpiresAt =
+  readRequiredUtcTimestamp(
+    input.flexTokenExpiresAt
+  );
+
+if (
+  !flexTokenActivatedAt ||
+  !flexTokenExpiresAt ||
+  Date.parse(flexTokenExpiresAt) <=
+    Date.parse(flexTokenActivatedAt)
+) {
+  return jsonResponse(
+    {
+      success: false,
+      error: "Please provide valid token activation and expiration dates.",
+    },
+    400
+  );
+}
+
 if (
   !accountAlias ||
   !brokerAccountId ||
@@ -205,12 +253,14 @@ if (
     const brokerConnectionId =
       await createOrRestoreBrokerConnection(
         authentication.userId,
-        {
-          accountAlias,
-          brokerAccountId,
-          flexQueryId,
-          flexToken,
-        }
+{
+  accountAlias,
+  brokerAccountId,
+  flexQueryId,
+  flexToken,
+  flexTokenActivatedAt,
+  flexTokenExpiresAt,
+}
       );
 
     return jsonResponse({

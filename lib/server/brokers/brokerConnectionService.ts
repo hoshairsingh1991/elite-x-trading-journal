@@ -12,17 +12,32 @@ export class BrokerConnectionServiceError extends Error {
   }
 }
 
-interface CreateBrokerConnectionInput {
+interface TokenValidityInput {
+  flexTokenActivatedAt: string | null;
+  flexTokenExpiresAt: string | null;
+}
+
+interface TokenValidityUpdateInput extends TokenValidityInput {
+  expectedFlexTokenActivatedAt: string | null;
+  expectedFlexTokenExpiresAt: string | null;
+}
+
+interface CreateBrokerConnectionInput
+  extends TokenValidityInput {
   accountAlias: string;
   brokerAccountId: string;
   flexQueryId: string;
   flexToken: string;
 }
 
-interface UpdateBrokerConnectionInput {
+interface UpdateBrokerConnectionInput
+  extends TokenValidityInput {
   accountAlias: string;
   flexQueryId: string;
   flexToken?: string;
+  updateTokenValidity: boolean;
+  expectedFlexTokenActivatedAt: string | null;
+  expectedFlexTokenExpiresAt: string | null;
 }
 
 function handleRpcError(
@@ -37,6 +52,12 @@ function handleRpcError(
         "This broker account is already connected.",
         409
       );
+
+case "P0001":
+  throw new BrokerConnectionServiceError(
+    "Broker connection has changed. Refresh and try again.",
+    409
+  );
 
     case "P0002":
       throw new BrokerConnectionServiceError(
@@ -83,6 +104,10 @@ export async function createOrRestoreBrokerConnection(
       p_broker_account_id: input.brokerAccountId,
       p_flex_query_id: input.flexQueryId,
       p_flex_token: input.flexToken,
+      p_flex_token_activated_at:
+        input.flexTokenActivatedAt,
+      p_flex_token_expires_at:
+        input.flexTokenExpiresAt,
     }
   );
 
@@ -101,7 +126,7 @@ export async function createOrRestoreBrokerConnection(
 }
 
 // ============================================================
-// UPDATE
+// UPDATE BROKER CONFIGURATION
 // ============================================================
 
 export async function updateBrokerConnection(
@@ -124,6 +149,20 @@ export async function updateBrokerConnection(
       p_flex_token: replaceFlexToken
         ? input.flexToken!.trim()
         : null,
+      p_expected_flex_token_activated_at:
+        input.expectedFlexTokenActivatedAt,
+      p_expected_flex_token_expires_at:
+        input.expectedFlexTokenExpiresAt,
+      p_update_token_validity:
+        input.updateTokenValidity,
+      p_flex_token_activated_at:
+        input.updateTokenValidity
+          ? input.flexTokenActivatedAt
+          : null,
+      p_flex_token_expires_at:
+        input.updateTokenValidity
+          ? input.flexTokenExpiresAt
+          : null,
     }
   );
 
@@ -143,6 +182,46 @@ export async function updateBrokerConnection(
   }
 
   return data;
+}
+
+// ============================================================
+// UPDATE TOKEN VALIDITY ONLY
+//
+// Does not increment connection_version.
+// Does not modify credentials or sync metadata.
+// ============================================================
+
+export async function updateBrokerConnectionTokenValidity(
+  userId: string,
+  brokerConnectionId: string,
+  input: TokenValidityUpdateInput
+): Promise<void> {
+const { data, error } = await supabaseAdmin.rpc(
+  "update_broker_connection_token_validity",
+  {
+    p_user_id: userId,
+    p_broker_connection_id: brokerConnectionId,
+    p_expected_flex_token_activated_at:
+      input.expectedFlexTokenActivatedAt,
+    p_expected_flex_token_expires_at:
+      input.expectedFlexTokenExpiresAt,
+    p_flex_token_activated_at:
+      input.flexTokenActivatedAt,
+    p_flex_token_expires_at:
+      input.flexTokenExpiresAt,
+  }
+);
+
+  if (error) {
+    handleRpcError("TOKEN VALIDITY UPDATE", error);
+  }
+
+  if (data !== true) {
+    throw new BrokerConnectionServiceError(
+      "Token validity information was not updated successfully.",
+      500
+    );
+  }
 }
 
 // ============================================================

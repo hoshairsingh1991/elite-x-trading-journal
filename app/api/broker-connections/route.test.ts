@@ -63,6 +63,8 @@ const VALID_INPUT = {
   brokerAccountId: "U1234567",
   flexQueryId: "123456789",
   flexToken: "test-flex-token",
+  flexTokenActivatedAt: "2026-01-01T00:00:00.000Z",
+  flexTokenExpiresAt: "2027-01-01T00:00:00.000Z",
 };
 
 // =============================================
@@ -319,12 +321,14 @@ describe("POST /api/broker-connections", () => {
       mocks.createOrRestoreBrokerConnection
     ).toHaveBeenCalledWith(
       USER_ID,
-      {
-        accountAlias: "Primary Account",
-        brokerAccountId: "U1234567",
-        flexQueryId: "123456789",
-        flexToken: "test-flex-token",
-      }
+{
+  accountAlias: "Primary Account",
+  brokerAccountId: "U1234567",
+  flexQueryId: "123456789",
+  flexToken: "test-flex-token",
+  flexTokenActivatedAt: "2026-01-01T00:00:00.000Z",
+  flexTokenExpiresAt: "2027-01-01T00:00:00.000Z",
+}
     );
   });
 
